@@ -1,0 +1,34 @@
+# Public deployment:
+#   1. create .env (see .env.example) with PUBLIC_MODE=true, keys, JWT_SECRET, ADMIN_USERNAME/ADMIN_PASSWORD
+#   2. docker compose run --rm api python scripts/bootstrap.py     # train models + build search index (once)
+#   3. docker compose run --rm api python scripts/warm_cache.py    # save answers to the suggested questions
+#   4. docker compose up -d --build                                # website on port 8501
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATA_RAW_DIR: /data/raw
+    volumes:
+      - "${DATA_HOST_DIR:-./data/raw}:/data/raw:ro"   # e.g. DATA_HOST_DIR="C:/path/to/data/Raw"
+      - ./artifacts:/app/artifacts                    # models, index, saved answers, usage counters
+    # Not published to the internet: only the website talks to the API (over the internal network).
+    # For local testing of /docs you can expose it on this machine only:
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      retries: 5
+    restart: unless-stopped
+
+  ui:
+    build: .
+    command: streamlit run ui/app.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      API_BASE_URL: http://api:8000
+      PUBLIC_MODE: "${PUBLIC_MODE:-true}"
+    ports: ["8501:8501"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

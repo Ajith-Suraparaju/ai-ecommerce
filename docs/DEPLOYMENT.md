@@ -1,0 +1,41 @@
+# Deploying the E-commerce AI Playground
+
+## Before you deploy (checklist)
+
+- [ ] **New API keys** (OpenRouter / Gemini) that have never been shared anywhere.
+- [ ] `.env` on the server with `PUBLIC_MODE=true`, a long random `JWT_SECRET`, and a private `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+- [ ] `LIMIT_GLOBAL_PER_DAY` matches your LLM quota (OpenRouter free: 50 requests/day ≈ 8 questions).
+- [ ] You are allowed to publish answers based on this dataset (public mode hides people's names, but cities, ages,
+      prices and reviews are still visible).
+- [ ] A server with **4 GB+ RAM** (8 GB comfortable) for the full 1M-order dataset.
+- [ ] Only the **website (port 8501)** is reachable from the internet, behind HTTPS. The API (8000) stays internal.
+
+## What public mode does
+
+| Protection | Why |
+|---|---|
+| Owner-only actions (retrain, rebuild index, clear cache, edit prompts, heavy evaluation) need the admin login | The demo login `recruiter / hire-me` is public |
+| `customer_name` and `seller_contact_name` removed from SQL and search | No personal names in public answers |
+| Visitors' answers are served from the cache but never saved; only `scripts/warm_cache.py` saves | Nobody can plant a bad answer that others would receive |
+| Usage limits apply to every visitor (no "this computer" exemption) | Behind a reverse proxy everyone can look like 127.0.0.1 |
+
+Always on, in every mode: the SQL engine has no file-system or network access, and queries stop after
+`SQL_TIMEOUT_SECONDS` (15 s).
+
+## Docker (any VPS / cloud VM)
+
+```bash
+# on the server, in the project folder, with .env and your data folder in place
+docker compose run --rm api python scripts/bootstrap.py    # once: train models, build search index
+docker compose run --rm api python scripts/warm_cache.py   # once: save answers to the suggested questions
+docker compose up -d --build                               # website on http://<server>:8501
+```
+
+Put HTTPS in front of port 8501 (e.g. Caddy, nginx, or your cloud provider's load balancer) and make sure the proxy
+sends the `X-Forwarded-For` header, so per-visitor limits see real visitor IPs.
+
+## After deploying
+
+1. Open the site, ask a suggested question (⚡ instant) and one new question.
+2. Check `/agents/usage` is counting (from the server: `curl 127.0.0.1:8000/agents/usage`).
+3. Log in to the API docs with the admin account only from the server itself.

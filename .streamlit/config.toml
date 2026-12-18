@@ -1,0 +1,12 @@
+[theme]
+primaryColor = "#1e40af"
+font = "sans serif"
+
+[client]
+toolbarMode = "viewer"   # visitors don't get the developer menu / "Deploy" button
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

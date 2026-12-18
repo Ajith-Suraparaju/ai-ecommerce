@@ -1,0 +1,58 @@
+# Versions tested together (Python 3.11 - 3.13)
+# --- core / data
+pandas>=3.0
+numpy>=2.2
+duckdb>=1.2
+pydantic>=2.10
+pydantic-settings>=2.6
+openpyxl>=3.1            # if your raw tables are .xlsx
+pyarrow>=18              # if your raw tables are .parquet
+
+# --- backend
+fastapi>=0.120
+uvicorn[standard]>=0.34
+python-multipart>=0.0.20
+PyJWT>=2.10
+httpx>=0.28
+
+# --- ML / deep learning
+scikit-learn>=1.6
+scipy>=1.14
+joblib>=1.4
+torch>=2.5               # CPU build is fine; for GPU see pytorch.org
+
+# --- LLM / RAG / agents
+google-genai>=1.20
+openai>=1.60                 # OpenRouter (OpenAI-compatible API)
+langchain-openai>=0.3
+langchain>=1.0
+langchain-core>=1.0
+langchain-community>=0.4
+langchain-google-genai>=4.0
+langchain-chroma>=1.0
+langchain-text-splitters>=1.0
+langgraph>=1.0
+langgraph-checkpoint-sqlite>=3.0
+chromadb>=1.0
+faiss-cpu>=1.9
+sentence-transformers>=3.3   # free local embeddings (default)
+
+# --- MCP
+mcp>=2.0
+
+# --- fine-tuning
+transformers>=4.50
+peft>=0.15
+accelerate>=1.2
+tokenizers>=0.21
+# bitsandbytes>=0.45     # only for --qlora on an NVIDIA GPU (Linux / WSL / Colab)
+
+# --- UI
+streamlit>=1.50
+plotly>=5.24             # 3-D vector-space view
+altair>=5.4
+
+# --- dev
+pytest>=8.3
+pytest-asyncio>=0.25
+ruff>=0.8

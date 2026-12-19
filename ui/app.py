@@ -340,7 +340,7 @@ def page_llm():
             system = st.text_area("System prompt", "You are a concise e-commerce analyst.", height=90)
             stream = st.toggle("Stream tokens (SSE)", True)
         with c1:
-            prompt = st.text_area("Prompt", "Write 3 ideas to reduce late deliveries for a Brazilian marketplace.", height=150)
+            prompt = st.text_area("Prompt", "Write 3 ideas to reduce late deliveries for a US e-commerce marketplace.", height=150)
             if st.button("Generate", type="primary"):
                 body = {"prompt": prompt, "system": system, "temperature": temp, "top_p": top_p, "max_tokens": max_t}
                 if stream:

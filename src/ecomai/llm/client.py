@@ -142,6 +142,14 @@ class GeminiClient:
         return self._client
 
 
+def langsmith_enabled() -> bool:
+    """LangSmith tracing is on when LANGSMITH_TRACING=true and a LANGSMITH_API_KEY is set (.env)."""
+    import os
+
+    return (os.getenv("LANGSMITH_TRACING", "").strip().lower() in ("true", "1", "yes")
+            and bool(os.getenv("LANGSMITH_API_KEY")))
+
+
 class OpenRouterClient:
     """Same interface as GeminiClient, for any OpenRouter model (OpenAI-compatible API).
 
@@ -165,6 +173,10 @@ class OpenRouterClient:
         common = dict(base_url=s.openrouter_base_url, api_key=key, default_headers=headers, max_retries=3)
         self._client = OpenAI(**common, http_client=http_client)
         self._aclient = AsyncOpenAI(**common, http_client=async_http_client)
+        if langsmith_enabled():  # trace direct OpenRouter calls too (LangChain/LangGraph are traced automatically)
+            from langsmith.wrappers import wrap_openai
+
+            self._client, self._aclient = wrap_openai(self._client), wrap_openai(self._aclient)
         self.model = model or s.openrouter_model
         self.settings = s
 
@@ -302,11 +314,12 @@ def get_chat_model(temperature: float | None = None, max_tokens: int | None = No
     max_tokens = max_tokens or kwargs.pop("max_output_tokens", None) or s.llm_max_output_tokens
     temperature = s.llm_temperature if temperature is None else temperature
     if s.llm_provider == "openrouter":
+        kwargs.setdefault("max_retries", 3)
         route = [s.openrouter_model, *[m for m in s.fallback_models if m != s.openrouter_model]]
         route = route[: OpenRouterClient.MAX_ROUTE]
         return _openrouter_chat_class()(
             model=s.openrouter_model, api_key=s.openrouter_api_key.get_secret_value(),
-            base_url=s.openrouter_base_url, temperature=temperature, max_tokens=max_tokens, max_retries=3,
+            base_url=s.openrouter_base_url, temperature=temperature, max_tokens=max_tokens,
             default_headers={"HTTP-Referer": s.openrouter_site_url, "X-OpenRouter-Title": s.openrouter_app_name,
                              "X-Title": s.openrouter_app_name},
             extra_body={"models": route} if len(route) > 1 else None, **kwargs)
@@ -317,6 +330,5 @@ def get_chat_model(temperature: float | None = None, max_tokens: int | None = No
         google_api_key=s.google_api_key.get_secret_value(),
         temperature=temperature,
         max_output_tokens=max_tokens,
-        max_retries=4,
-        **kwargs,
+        **{"max_retries": 4, **kwargs},
     )

@@ -1,7 +1,7 @@
 """Tool-calling agent built with LangChain v1 ``create_agent`` + conversation memory.
 
 Memory = LangGraph checkpointer keyed by ``thread_id``: the agent remembers earlier
-turns of the same conversation ("and what about RJ?").
+turns of the same conversation ("and what about NY?").
 """
 from __future__ import annotations
 
@@ -17,14 +17,24 @@ from ecomai.agents.tools import LANGCHAIN_TOOLS
 STEP_LIMIT_ANSWER = ("I couldn't finish this one within my step limit. Try asking more specifically - for example "
                      "name the metric, the state or the time period.")
 
-SYSTEM_PROMPT = """You are "Ops Copilot", an AI analyst for a Brazilian e-commerce marketplace.
+SYSTEM_PROMPT_TEMPLATE = """You are "Ops Copilot", an AI analyst for {market}.
 Capabilities: SQL over the warehouse, semantic search over policies/products/sellers/reviews,
 and ML predictions (delivery time, bad-review risk).
 Rules:
 - Plan briefly, then call tools. Never invent numbers.
 - Inspect the schema before writing SQL; prefer the order_facts view for order-level metrics.
 - If a tool returns an error, fix your input and retry once.
-- Final answer: concise, bullet points for numbers, money as R$."""
+- Final answer: concise, bullet points for numbers, money as {currency} (e.g. {currency}1,234.56)."""
+
+
+def system_prompt() -> str:
+    from ecomai.core.config import get_settings
+
+    s = get_settings()
+    return SYSTEM_PROMPT_TEMPLATE.format(market=s.market_description, currency=s.currency_symbol)
+
+
+SYSTEM_PROMPT = system_prompt()
 
 
 def _text(msg) -> str:
@@ -43,7 +53,7 @@ class OpsAgent:
         # max_tokens caps each reply (cost control); reasoning models count "thinking" in it, so keep headroom
         self.graph = create_agent(model=llm or get_chat_model(temperature=0, max_tokens=1024),
                                   tools=LANGCHAIN_TOOLS,
-                                  system_prompt=SYSTEM_PROMPT, checkpointer=self.memory)
+                                  system_prompt=system_prompt(), checkpointer=self.memory)
 
     MAX_TURNS_IN_MEMORY = 3  # earlier turns are forgotten, so the prompt (and its cost) stays small
 

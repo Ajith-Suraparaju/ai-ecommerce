@@ -27,7 +27,7 @@ RAG_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
      "You are the knowledge assistant of an e-commerce marketplace. Answer ONLY from the "
      "numbered context. Cite sources inline like [1], [2]. If the context is insufficient, "
-     "say so plainly. Use R$ for money."),
+     "say so plainly. Use {currency} for money."),
     ("human", "Context:\n{context}\n\nQuestion: {question}"),
 ])
 
@@ -126,7 +126,8 @@ class RAGPipeline:
         docs = [d for d, _ in hits]
         t_retrieval = time.perf_counter() - t0
         chain = RAG_PROMPT | (llm or get_chat_model(temperature=0)) | StrOutputParser()
-        answer = chain.invoke({"context": format_context(docs), "question": question})
+        answer = chain.invoke({"context": format_context(docs), "question": question,
+                               "currency": get_settings().currency_symbol})
         return {
             "answer": answer,
             "sources": [{"rank": i, "doc_id": d.metadata.get("doc_id"), "type": d.metadata.get("type"),

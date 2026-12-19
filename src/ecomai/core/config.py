@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     )
     artifacts_dir: Path = PROJECT_ROOT / "artifacts"
 
+    # ---- Market ------------------------------------------------------------
+    currency_symbol: str = "$"
+    market_description: str = "a US e-commerce marketplace"
+
     # ---- LLM provider ------------------------------------------------------
     # "gemini" = Google GenAI API key, "openrouter" = any OpenRouter model (e.g. the free ":free" models)
     llm_provider: Literal["gemini", "openrouter"] = "gemini"

@@ -86,6 +86,10 @@ def test_structured_output_falls_back_to_json_text(openrouter):
     assert client_for(fake).structured("Great!", Insight).sentiment == "positive"
 
 
+def test_no_tracing_by_default(openrouter):
+    assert "create" not in vars(client_for(FakeOpenRouter()).raw.chat.completions)   # plain OpenAI client
+
+
 def test_rate_limit_becomes_friendly_error(openrouter):
     from ecomai.llm.client import OpenRouterClient
 
@@ -129,3 +133,38 @@ def test_missing_key_is_clear(openrouter, monkeypatch):
     monkeypatch.setattr(openrouter, "openrouter_api_key", None)
     with pytest.raises(LLMUnavailableError, match="OPENROUTER_API_KEY"):
         get_chat_model()
+
+
+def test_direct_calls_are_traced_when_langsmith_is_on(openrouter, monkeypatch):
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "lsv2_pt_test")
+    monkeypatch.setenv("LANGSMITH_ENDPOINT", "http://127.0.0.1:9")   # nowhere: traces are dropped quietly
+    fake = FakeOpenRouter(completion("traced answer"))
+    c = client_for(fake)
+    assert "create" in vars(c._client.chat.completions)   # langsmith.wrap_openai patched the method
+    assert c.generate("hi")["text"] == "traced answer"                   # app still works normally
+
+
+@pytest.mark.parametrize("status,expected_code,words", [
+    (429, 429, "quota"), (401, 503, "API key"), (404, 503, "could not find the model"), (402, 503, "credits")])
+def test_agent_provider_errors_become_clear_messages(openrouter, status, expected_code, words):
+    import ecomai.agents.agent as agent_mod
+    from fastapi.testclient import TestClient
+
+    from ecomai.api.main import app
+    from ecomai.core.cache import get_cache
+    from ecomai.llm.client import get_chat_model
+
+    get_cache().clear()
+    fake = FakeOpenRouter(status=status)
+    agent_mod._agent = agent_mod.OpsAgent(llm=get_chat_model(
+        max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(fake))))
+    try:
+        with TestClient(app, raise_server_exceptions=False) as c:
+            c.headers["Authorization"] = "Bearer " + c.post(
+                "/auth/token", data={"username": "recruiter", "password": "hire-me"}).json()["access_token"]
+            c.headers["X-Visitor-Id"] = f"err-test-{status}"  # own visitor: the per-minute limit never interferes
+            r = c.post("/agents/ask", json={"question": "Which states are late?", "thread_id": f"e{status}"})
+    finally:
+        agent_mod._agent = None
+    assert r.status_code == expected_code and words in r.json()["detail"]

@@ -42,11 +42,12 @@ class EcommerceTableLoader(BaseLoader):
         p = self.repo.load("products")
         stats = self._review_stats().groupby("product_id").review_score.agg(["mean", "count"])
         p = p.join(stats, on="product_id")
+        cur = get_settings().currency_symbol
         for r in p.head(self.max_rows).itertuples():
             rating = f"{r.mean:.2f}/5 from {int(r.count)} reviews" if pd.notna(r.mean) else "no reviews yet"
             margin = (r.price - r.cost) / r.price * 100 if r.price else 0
             text = (f"Product: {r.product_name} (brand {r.product_brand}), category {r.product_category_name}. "
-                    f"Price R$ {r.price:.2f}, unit cost R$ {r.cost:.2f} (gross margin {margin:.0f}%). "
+                    f"Price {cur}{r.price:,.2f}, unit cost {cur}{r.cost:,.2f} (gross margin {margin:.0f}%). "
                     f"Weight {r.product_weight_g} g, size {r.product_length_cm}x{r.product_width_cm}x"
                     f"{r.product_height_cm} cm. Customer rating {rating}.")
             yield Document(page_content=text, id=f"product:{r.product_id}", metadata={

@@ -41,8 +41,8 @@ def client(scripted):
     from ecomai.graph.workflow import RouteDecision, SQLQuery
 
     get_cache().clear()
-    llm = scripted([AIMessage("", tool_calls=[{"name": "predict_delivery_days", "args": {"distance_km": 2000,
-                                                                                         "weight_kg": 5}, "id": "1"}]),
+    llm = scripted([AIMessage("", tool_calls=[{"name": "run_sql_query",
+                                               "args": {"sql": "SELECT COUNT(*) AS n FROM orders"}, "id": "1"}]),
                     AIMessage("The answer is 7 days.")])
     agent_mod._agent = agent_mod.OpsAgent(llm=llm)
     wf_mod._wf = wf_mod.CXWorkflow(llm=scripted([AIMessage("graph answer")], {
@@ -166,3 +166,23 @@ def test_saved_answers_work_without_api_key(scripted):
         miss = c.post("/agents/ask", json={"question": "Something never asked", "thread_id": "v2"})
     assert hit.status_code == 200 and hit.json()["answer"] == "1500 orders"
     assert miss.status_code == 503 and "suggested questions" in miss.json()["detail"]
+
+
+def test_answers_from_failed_tools_are_never_saved(tmp_path):
+    failed = {"answer": "I can't access the data folder right now.",
+              "steps": [{"tool": "run_sql_query", "observation": '{"error": "Raw data folder not found"}'}]}
+    ok = {"answer": "SP, RJ and MG.", "steps": [{"tool": "run_sql_query", "observation": '{"rows": [1]}'}]}
+    assert not is_grounded("agent", failed) and is_grounded("agent", ok)
+    c = ResponseCache(tmp_path / "c.json")
+    c.set("agent", "Which states are late?", ok)
+    c.set("graph", "which states are late", ok)
+    assert c.remove("WHICH states are late?") == 2 and c.get("agent", "Which states are late?") is None
+
+
+@pytest.mark.parametrize("answer", [
+    "The delivery-time model isn't currently trained, so I can't generate a precise prediction.",
+    "I'm unable to access the warehouse right now.",
+    "Unfortunately the model has not been trained yet."])
+def test_apologies_are_never_saved_even_if_some_tool_worked(answer):
+    res = {"answer": answer, "steps": [{"tool": "search_knowledge_base", "observation": '[{"doc_id": "x"}]'}]}
+    assert not is_grounded("agent", res)

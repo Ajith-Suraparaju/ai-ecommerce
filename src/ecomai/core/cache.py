@@ -68,7 +68,7 @@ def guard_signature(text: str) -> list[list[str]]:
     """Facts in the question that must be identical for a cached answer to be valid."""
     numbers = sorted(n.replace(",", "") for n in re.findall(r"\d+(?:[.,]\d+)*", text))
     ids = sorted(re.findall(r"\b[0-9a-f]{8,}\b", text.lower()))
-    codes = sorted(re.findall(r"\b[A-Z]{2}\b", text))  # e.g. state codes SP, RJ
+    codes = sorted(re.findall(r"\b[A-Z]{2}\b", text))  # e.g. state codes CA, NY
     low = text.lower().replace("on time", "on-time").replace("how many", "count")
     words = sorted({GUARD_SYNONYMS[w] for w in re.findall(r"[a-z][a-z-]*", low) if w in GUARD_SYNONYMS})
     return [numbers, ids, codes, words]
@@ -78,6 +78,18 @@ def _canon(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, default=str)
 
 
+# An answer that says it could not do the job is an apology, not an answer: never save it.
+_UNABLE = re.compile(
+    r"\b(can't|cannot|can not|unable to|couldn't|could not|isn't (currently )?(trained|available)|"
+    r"(is|are) not (currently )?(trained|available)|not been trained|no data (is )?available|"
+    r"don't have access|do not have access)\b", re.IGNORECASE)
+
+
+def _failed_step(step: Any) -> bool:
+    obs = step.get("observation") if isinstance(step, dict) else None
+    return isinstance(obs, str) and obs.lstrip().startswith('{"error"')
+
+
 def is_grounded(namespace: str, res: dict) -> bool:
     """Save only answers that were produced from real data, never errors or ungrounded replies."""
     if res.get("status") not in (None, "completed"):
@@ -85,8 +97,12 @@ def is_grounded(namespace: str, res: dict) -> bool:
     answer = str(res.get("answer") or "").strip()
     if not answer or answer.lower().startswith(("stopped", "error", "sorry", "i couldn't", "i could not")):
         return False
+    if _UNABLE.search(answer[:400]):
+        return False
     if namespace in ("agent", "function_calling"):
-        return bool(res.get("steps"))
+        # at least one tool must have SUCCEEDED - calling tools that all failed (e.g. data folder missing)
+        # produces an apology, not an answer, and must never be served to other visitors
+        return any(not _failed_step(step) for step in res.get("steps") or [])
     if namespace == "mcp_agent":
         return bool(res.get("mcp_tool_calls"))
     if namespace == "rag":
@@ -238,6 +254,17 @@ class ResponseCache:
         with self._lock:
             self._data[k] = entry
             self._save()
+
+    def remove(self, question: str) -> int:
+        """Delete every saved answer to this exact question (any feature, any settings)."""
+        q = normalise(question)
+        with self._lock:
+            keys = [k for k, v in self._data.items() if normalise(v["question"]) == q]
+            for k in keys:
+                del self._data[k]
+                self._vectors.pop(k, None)
+            self._save()
+            return len(keys)
 
     def clear(self, namespace: str | None = None) -> int:
         with self._lock:

@@ -110,7 +110,7 @@ def predict_delivery_days(distance_km: float, weight_kg: float = 1.0, n_items: i
         weight_kg: total package weight in kg.
         n_items: number of items in the order.
         same_state: 1 if seller and customer are in the same state else 0.
-        freight_value: freight paid in R$.
+        freight_value: freight paid, in the store currency.
     """
     from ecomai.ml.service import predict
 
@@ -127,8 +127,8 @@ def predict_bad_review_risk(delivery_days: float, estimated_days: float, freight
     Args:
         delivery_days: actual (or expected) days to deliver.
         estimated_days: promised days to deliver.
-        freight_value: freight paid in R$.
-        item_price: order value in R$.
+        freight_value: freight paid, in the store currency.
+        item_price: order value, in the store currency.
     """
     from ecomai.ml.service import predict
 

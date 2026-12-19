@@ -103,6 +103,15 @@ def create_app() -> FastAPI:
         return JSONResponse({"error": type(exc).__name__, "detail": exc.message, **exc.details},
                             status_code=exc.status_code)
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        """Provider/library errors (rate limits, bad keys, missing models...) -> clear message, full log."""
+        from ecomai.api.errors import classify
+
+        status, message = classify(exc)
+        log.error("%s on %s -> %d: %s", type(exc).__name__, request.url.path, status, exc, exc_info=exc)
+        return JSONResponse({"error": type(exc).__name__, "detail": message}, status_code=status)
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError):
         return JSONResponse({"error": "ValidationError", "detail": exc.errors()}, status_code=422)
@@ -126,7 +135,7 @@ def create_app() -> FastAPI:
             tables = sorted(get_repository().discover())
         except EcomAIError as exc:
             tables, _ = [], exc
-        return {"status": "ok", "version": __version__, "llm_configured": s.has_llm, "llm_provider": s.llm_provider,
+        return {"status": "ok", "version": __version__, "llm_configured": s.has_llm, "llm_provider": s.llm_provider, "currency": s.currency_symbol,
                 "llm_model": s.active_model,
                 "embedding_provider": s.embedding_provider, "vector_store": s.vector_store,
                 "data_dir": str(s.data_raw_dir), "tables_found": tables}

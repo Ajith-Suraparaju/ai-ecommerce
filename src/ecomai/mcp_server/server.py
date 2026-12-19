@@ -21,7 +21,7 @@ from ecomai.rag.documents import KNOWLEDGE_DIR
 
 mcp = MCPServer(
     name="ecommerce-ai",
-    instructions="Tools and data for a Brazilian e-commerce marketplace: orders, customers, sellers, "
+    instructions="Tools and data for an e-commerce marketplace: orders, customers, sellers, "
                  "products, reviews, store policies and ML predictions. Use get_database_schema before SQL.",
 )
 

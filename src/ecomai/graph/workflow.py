@@ -7,7 +7,7 @@
         ▼              ▼              ▼               ▼              ▼
    sql_analyst    knowledge      predictor       refund_agent     general
    (text-to-SQL   (RAG)          (ML models)          │
-    self-repair                                  amount > R$500?
+    self-repair                                  amount > $500?
     loop ≤ 2)                                    ├─ yes ─▶ human_approval (interrupt)
         │              │              │          └─ no  ─▶ auto-approve
         └──────────────┴──────┬───────┴───────────────┘
@@ -30,7 +30,7 @@ from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ecomai.core.config import get_settings
 from ecomai.core.logging import get_logger
@@ -78,6 +78,18 @@ class PredictionRequest(BaseModel):
     weight_kg: float | None = None
     delivery_days: float | None = None
     estimated_days: float | None = None
+
+    @field_validator("distance_km", "weight_kg", "delivery_days", "estimated_days", mode="before")
+    @classmethod
+    def _empty_to_none(cls, v):
+        """Some models write the text "None"/"null"/"" for a missing number; treat it as missing."""
+        if isinstance(v, str) and v.strip().lower() in ("", "none", "null", "n/a", "na", "unknown"):
+            return None
+        return v
+
+
+def _money(amount: float, decimals: int = 2) -> str:
+    return f"{get_settings().currency_symbol}{amount:,.{decimals}f}"
 
 
 def keyword_route(q: str) -> Route:
@@ -195,19 +207,19 @@ class CXWorkflow:
             reason, amount = "standard 30-day return → refund after item is received", float(r.paid or 0)
         refund = {"order_id": oid, "amount": round(amount, 2), "reason": reason, "order_status": r.order_status,
                   "needs_approval": amount > APPROVAL_THRESHOLD, "status": "proposed"}
-        return {"refund": refund, "trace": [f"refund_agent: R$ {amount:.2f} ({reason})"]}
+        return {"refund": refund, "trace": [f"refund_agent: {_money(amount)} ({reason})"]}
 
     def human_approval(self, state: CXState) -> dict:
         # Pauses the graph; state is checkpointed until a human resumes with Command(resume=...)
         decision = interrupt({"type": "refund_approval", "refund": state["refund"],
-                              "question": f"Approve refund of R$ {state['refund']['amount']:.2f}?"})
+                              "question": f"Approve refund of {_money(state['refund']['amount'])}?"})
         approved = bool(decision.get("approved"))
         return {"approval": {"approved": approved, "by": "human", "note": decision.get("note", "")},
                 "trace": [f"human_approval: {'approved' if approved else 'rejected'}"]}
 
     def auto_approve(self, state: CXState) -> dict:
         ok = state["refund"].get("status") == "proposed"
-        return {"approval": {"approved": ok, "by": "policy (≤ R$500)", "note": ""},
+        return {"approval": {"approved": ok, "by": f"policy (≤ {_money(APPROVAL_THRESHOLD, 0)})", "note": ""},
                 "trace": ["auto_approve"]}
 
     def responder(self, state: CXState) -> dict:
@@ -219,7 +231,8 @@ class CXWorkflow:
                    "general": {}}[route]
         msg = self.llm.invoke([
             SystemMessage("You are a helpful e-commerce CX assistant. Answer the user using ONLY the tool "
-                          "results provided. Be concise. Money in R$. For knowledge answers cite [n]."),
+                          f"results provided. Be concise. Money in {get_settings().currency_symbol}. "
+                          "For knowledge answers cite [n]."),
             HumanMessage(f"User question: {state['question']}\nTool results ({route}):\n"
                          f"{json.dumps(payload, default=str)[:6000]}"),
         ])

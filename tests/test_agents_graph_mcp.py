@@ -88,3 +88,9 @@ async def test_mcp_tools_drive_langchain_agent(scripted):
     llm = scripted([AIMessage("", tool_calls=[{"name": "get_business_kpis", "args": {}, "id": "k"}]), AIMessage("done")])
     out = await run_mcp_agent("kpis?", llm=llm, target=mcp)
     assert out["mcp_tool_calls"][0]["tool"] == "get_business_kpis" and out["answer"] == "done"
+
+
+def test_prediction_request_accepts_text_none():
+    req = PredictionRequest.model_validate({"model": "delivery", "distance_km": "1800", "weight_kg": 3,
+                                            "delivery_days": "None", "estimated_days": "null"})
+    assert req.distance_km == 1800 and req.delivery_days is None and req.estimated_days is None

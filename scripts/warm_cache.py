@@ -2,8 +2,9 @@
 instantly and without using any Gemini tokens.
 
     python scripts/warm_cache.py            # generate missing answers (skips ones already saved)
-    python scripts/warm_cache.py --clear    # delete all saved answers first (e.g. after new data)
+    python scripts/warm_cache.py --clear    # delete all saved answers (then run without --clear to regenerate)
     python scripts/warm_cache.py --stats    # just show what is saved
+    python scripts/warm_cache.py --remove "exact question"   # delete one bad saved answer
     python scripts/warm_cache.py --check "which state has most delayed orders"
                                             # which saved answer would be reused, and why (no tokens used)
 
@@ -38,7 +39,7 @@ GRAPH_EXAMPLES = [
     "Predict the delivery time for a 3 kg package travelling 1,800 km",
 ]
 RAG_EXAMPLES = ["What can a customer do if the order arrives more than 10 days late?"]
-MCP_EXAMPLES = ["How many sellers are in SP and what is their average review score?"]
+MCP_EXAMPLES = ["How many sellers are in CA and what is their average review score?"]
 
 
 def jobs():
@@ -59,6 +60,18 @@ def jobs():
         yield "rag", q, params, lambda q=q: get_pipeline(store).answer(q, 5, None, "similarity")
     for q in MCP_EXAMPLES:
         yield "mcp_agent", q, {}, lambda q=q: asyncio.run(run_mcp_agent(q))
+
+
+def _root_message(exc: BaseException) -> str:
+    """Unwrap exception groups (e.g. from the MCP client's TaskGroup) to show the real cause."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return f"{type(exc).__name__}: {exc}" if not str(exc) else str(exc)
+
+
+def _daily_limit(msg: str) -> bool:
+    m = msg.lower()
+    return "per-day" in m or "per day" in m or "quota is used up" in m or "free-models-per-day" in m
 
 
 def main(pause: float) -> None:
@@ -82,8 +95,13 @@ def main(pause: float) -> None:
                 print(f"    ✓ {time.perf_counter() - t0:.1f}s  {str(res.get('answer', ''))[:90]!r}")
                 done += 1
         except Exception as exc:  # noqa: BLE001 - keep going with the other questions
-            print(f"    ✗ failed: {str(exc)[:200]}")
+            msg = _root_message(exc)
+            print(f"    ✗ failed: {msg[:200]}")
             failed += 1
+            if _daily_limit(msg):
+                print("\nThe AI provider's DAILY limit is used up - stopping here (retrying today can't succeed).\n"
+                      "Run this script again after the daily reset; answers already saved are skipped.")
+                break
         time.sleep(pause)  # stay under the free tier's requests-per-minute limit
     print(f"\nSaved {done} new answers, {skipped} already saved, {failed} failed.")
     if failed:
@@ -93,11 +111,15 @@ def main(pause: float) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--clear", action="store_true", help="delete all saved answers first")
+    ap.add_argument("--clear", action="store_true", help="delete all saved answers and exit")
     ap.add_argument("--stats", action="store_true", help="show saved answers and exit")
     ap.add_argument("--pause", type=float, default=15, help="seconds to wait between questions")
     ap.add_argument("--check", metavar="QUESTION", help="show the closest saved questions and exit")
+    ap.add_argument("--remove", metavar="QUESTION", help="delete the saved answer(s) to this exact question and exit")
     a = ap.parse_args()
+    if a.remove:
+        print(f"Removed {get_cache().remove(a.remove)} saved answer(s) for: {a.remove}")
+        sys.exit(0)
     if a.check:
         c = get_cache()
         print(f"Threshold {c.threshold}  (change with SEMANTIC_CACHE_THRESHOLD in .env)\n")
@@ -110,6 +132,7 @@ if __name__ == "__main__":
         for k, v in get_cache().stats().items():
             print(f"{k}: {v}")
         sys.exit(0)
-    if a.clear:
-        print(f"Removed {get_cache().clear()} saved answers.")
+    if a.clear:  # only clears; generate new answers with a separate run (e.g. after the daily quota resets)
+        print(f"Removed {get_cache().clear()} saved answers. Run the script without --clear to generate new ones.")
+        sys.exit(0)
     main(a.pause)

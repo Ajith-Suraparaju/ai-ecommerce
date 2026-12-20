@@ -1,19 +1,25 @@
-"""Pre-generate answers for the playground's example questions, so visitors get them
-instantly and without using any Gemini tokens.
+"""Pre-generate answers for the playground's example questions - and save ONLY verified ones.
 
-    python scripts/warm_cache.py            # generate missing answers (skips ones already saved)
-    python scripts/warm_cache.py --clear    # delete all saved answers (then run without --clear to regenerate)
-    python scripts/warm_cache.py --stats    # just show what is saved
-    python scripts/warm_cache.py --remove "exact question"   # delete one bad saved answer
-    python scripts/warm_cache.py --check "which state has most delayed orders"
-                                            # which saved answer would be reused, and why (no tokens used)
+Every answer must pass the quality gate before it is saved (see src/ecomai/core/quality.py):
+  automatic (free): completed, has content, no apology/error text, used real data, every tool error fixed,
+                    every number in the answer found in the data the tools returned
+  optional:         --judge        a second AI call fact-checks the answer against that data   (+1 request)
+                    --consistency  the question is answered twice; the numbers must agree        (x2 requests)
+                    --review       you read each answer and approve it with y/n                   (free)
+Rejected answers are never saved; they are logged with the reasons in artifacts/cache_rejected.jsonl.
 
-Run it again after re-running bootstrap.py on new data, with --clear, so answers stay current.
+    python scripts/warm_cache.py                          # generate missing answers, automatic checks
+    python scripts/warm_cache.py --review                 # ...and approve each one yourself (recommended)
+    python scripts/warm_cache.py --judge --review         # strictest
+    python scripts/warm_cache.py --audit                  # re-check every saved answer
+    python scripts/warm_cache.py --audit --fix            # ...and delete the ones that fail
+    python scripts/warm_cache.py --stats | --check "question" | --remove "question" | --clear
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 import time
@@ -24,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 os.environ["CACHE_SAVE_ANSWERS"] = "true"  # the owner's warm-up always saves, also in public mode
 
-from ecomai.core.cache import cached, get_cache  # noqa: E402
+from ecomai.core.cache import get_cache  # noqa: E402
 from ecomai.core.config import get_settings  # noqa: E402
 
 # Keep these identical to the example questions shown in ui/app.py
@@ -74,11 +80,40 @@ def _daily_limit(msg: str) -> bool:
     return "per-day" in m or "per day" in m or "quota is used up" in m or "free-models-per-day" in m
 
 
-def main(pause: float) -> None:
+def _log_rejected(ns: str, q: str, res: dict, reasons: list[str]) -> None:
+    path = get_cache().path.with_name("cache_rejected.jsonl")
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "namespace": ns, "question": q,
+                             "answer": str(res.get("answer", ""))[:2000], "reasons": reasons},
+                            ensure_ascii=False) + "\n")
+
+
+def _show_for_review(ns: str, q: str, res: dict, verdict) -> bool:
+    print("\n" + "-" * 78)
+    print(f"QUESTION [{ns}]: {q}\n")
+    print(str(res.get("answer", "")).strip() + "\n")
+    for st in (res.get("steps") or [])[:6]:
+        print(f"  tool {st.get('tool')}  args={json.dumps(st.get('args', {}))[:100]}")
+        print(f"       -> {str(st.get('observation', ''))[:160]}")
+    if res.get("sql"):
+        print(f"  SQL: {res['sql'][:160]}")
+    print("  checks: " + ", ".join(f"{c.name} {'OK' if c.ok else 'FAIL'}" for c in verdict.checks))
+    print("-" * 78)
+    return input("Save this answer for visitors? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def main(pause: float, use_judge: bool, use_consistency: bool, review: bool) -> None:
+    from ecomai.core.quality import check_answer, consistent, judge, verification_record
+
     cache = get_cache()
-    if not get_settings().has_llm:
-        sys.exit("GOOGLE_API_KEY is not set in .env - cannot generate answers.")
-    done = skipped = failed = 0
+    s = get_settings()
+    if not s.has_llm:
+        key = "OPENROUTER_API_KEY" if s.llm_provider == "openrouter" else "GOOGLE_API_KEY"
+        sys.exit(f"{key} is not set in .env - cannot generate answers.")
+    extras = [n for n, on in (("judge", use_judge), ("consistency", use_consistency), ("human review", review)) if on]
+    print(f"Quality gate: automatic checks{' + ' + ' + '.join(extras) if extras else ''}  "
+          f"({s.llm_provider}: {s.active_model})\n")
+    done = skipped = rejected = failed = 0
     for ns, q, params, compute in jobs():
         if cache.get(ns, q, **params) is not None:
             print(f"  = already saved  [{ns}] {q[:70]}")
@@ -87,13 +122,31 @@ def main(pause: float) -> None:
         print(f"  … generating     [{ns}] {q[:70]}", flush=True)
         t0 = time.perf_counter()
         try:
-            res = cached(ns, q, compute, params=params)
-            if cache.get(ns, q, **params) is None:
-                print(f"    - not saved: the answer did not use your data (no tool / no sources). {str(res.get('answer', ''))[:80]!r}")
-                failed += 1
-            else:
-                print(f"    ✓ {time.perf_counter() - t0:.1f}s  {str(res.get('answer', ''))[:90]!r}")
+            res = compute()
+            verdict = check_answer(ns, q, res)
+            method = ["auto"]
+            if verdict.ok and use_consistency:
+                time.sleep(pause)
+                verdict.checks.append(consistent(res, compute()))
+                method.append("consistency")
+            if verdict.ok and use_judge:
+                verdict.checks.append(judge(q, res))
+                method.append("judge")
+            if verdict.ok and review:
+                approved = _show_for_review(ns, q, res, verdict)
+                from ecomai.core.quality import Check
+
+                verdict.checks.append(Check("human_review", approved, "" if approved else "rejected by reviewer"))
+                method.append("human")
+            if verdict.ok:
+                cache.set(ns, q, {**res, "verification": verification_record(verdict, method)}, **params)
+                print(f"    ✓ saved ({time.perf_counter() - t0:.1f}s, {' + '.join(method)})  "
+                      f"{str(res.get('answer', ''))[:80]!r}")
                 done += 1
+            else:
+                _log_rejected(ns, q, res, verdict.reasons)
+                print(f"    ✗ NOT saved - {'; '.join(verdict.reasons)[:200]}")
+                rejected += 1
         except Exception as exc:  # noqa: BLE001 - keep going with the other questions
             msg = _root_message(exc)
             print(f"    ✗ failed: {msg[:200]}")
@@ -103,10 +156,34 @@ def main(pause: float) -> None:
                       "Run this script again after the daily reset; answers already saved are skipped.")
                 break
         time.sleep(pause)  # stay under the free tier's requests-per-minute limit
-    print(f"\nSaved {done} new answers, {skipped} already saved, {failed} failed.")
+    print(f"\nSaved {done} verified answers · {skipped} already saved · {rejected} rejected by the quality gate"
+          f" · {failed} failed")
+    if rejected:
+        print(f"Rejected answers and reasons: {cache.path.with_name('cache_rejected.jsonl')}  "
+              "(run the script again later to retry them)")
     if failed:
         print("Failures are usually the free-tier rate limit: wait a few minutes and run the script again.")
     print(f"Cache file: {cache.path}")
+
+
+def audit(fix: bool) -> None:
+    """Re-check every saved answer with the automatic quality gate."""
+    from ecomai.core.quality import check_answer
+
+    cache = get_cache()
+    bad = 0
+    for key, e in cache.entries():
+        v = check_answer(e["namespace"], e["question"], e["response"])
+        mark = "OK  " if v.ok else "FAIL"
+        print(f"  {mark} [{e['namespace']}] {e['question'][:70]}")
+        if not v.ok:
+            bad += 1
+            print(f"        {'; '.join(v.reasons)[:180]}")
+            if fix:
+                cache.delete_key(key)
+                print("        -> deleted")
+    print(f"\n{len(cache.entries())} answers now saved · {bad} failed the checks"
+          + ("" if fix or not bad else " - run with --fix to delete them, then regenerate"))
 
 
 if __name__ == "__main__":
@@ -116,7 +193,15 @@ if __name__ == "__main__":
     ap.add_argument("--pause", type=float, default=15, help="seconds to wait between questions")
     ap.add_argument("--check", metavar="QUESTION", help="show the closest saved questions and exit")
     ap.add_argument("--remove", metavar="QUESTION", help="delete the saved answer(s) to this exact question and exit")
+    ap.add_argument("--judge", action="store_true", help="also fact-check each answer with a second AI call")
+    ap.add_argument("--consistency", action="store_true", help="answer each question twice; numbers must agree")
+    ap.add_argument("--review", action="store_true", help="approve every answer yourself before it is saved")
+    ap.add_argument("--audit", action="store_true", help="re-check all saved answers and exit")
+    ap.add_argument("--fix", action="store_true", help="with --audit: delete saved answers that fail")
     a = ap.parse_args()
+    if a.audit:
+        audit(a.fix)
+        sys.exit(0)
     if a.remove:
         print(f"Removed {get_cache().remove(a.remove)} saved answer(s) for: {a.remove}")
         sys.exit(0)
@@ -135,4 +220,4 @@ if __name__ == "__main__":
     if a.clear:  # only clears; generate new answers with a separate run (e.g. after the daily quota resets)
         print(f"Removed {get_cache().clear()} saved answers. Run the script without --clear to generate new ones.")
         sys.exit(0)
-    main(a.pause)
+    main(a.pause, a.judge, a.consistency, a.review)

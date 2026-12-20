@@ -81,7 +81,11 @@ async def run_mcp_agent(question: str, llm=None, target: Any = None) -> dict:
                                     {"recursion_limit": 25})
         calls = [{"tool": tc["name"], "args": tc["args"]} for m in state["messages"]
                  for tc in getattr(m, "tool_calls", []) or []]
-        return {"answer": msg_text(state["messages"][-1]), "mcp_tool_calls": calls}
+        results = {getattr(m, "tool_call_id", None): str(m.content)[:6000] for m in state["messages"]
+                   if getattr(m, "type", "") == "tool"}
+        steps = [{"tool": tc["name"], "args": tc["args"], "observation": results.get(tc.get("id"), "")}
+                 for m in state["messages"] for tc in getattr(m, "tool_calls", []) or []]
+        return {"answer": msg_text(state["messages"][-1]), "mcp_tool_calls": calls, "steps": steps}
 
 
 if __name__ == "__main__":

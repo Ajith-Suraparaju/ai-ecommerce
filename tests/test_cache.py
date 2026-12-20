@@ -28,7 +28,7 @@ def test_cache_can_be_disabled(tmp_path, monkeypatch):
 
 def test_cached_helper_computes_once():
     calls = []
-    compute = lambda: calls.append(1) or {"answer": "42"}  # noqa: E731
+    compute = lambda: calls.append(1) or {"answer": "The answer is forty-two in total."}  # noqa: E731
     first, second = cached("t", "unique q 1", compute), cached("t", "Unique Q 1?", compute)
     assert len(calls) == 1 and first["cached"] is False and second["cached"] is True
 
@@ -45,7 +45,7 @@ def client(scripted):
                                                "args": {"sql": "SELECT COUNT(*) AS n FROM orders"}, "id": "1"}]),
                     AIMessage("The answer is 7 days.")])
     agent_mod._agent = agent_mod.OpsAgent(llm=llm)
-    wf_mod._wf = wf_mod.CXWorkflow(llm=scripted([AIMessage("graph answer")], {
+    wf_mod._wf = wf_mod.CXWorkflow(llm=scripted([AIMessage("There are 1,500 orders in total.")], {
         "RouteDecision": lambda m: RouteDecision(route="analytics", reason="t"),
         "SQLQuery": lambda _: SQLQuery(sql="SELECT COUNT(*) AS n FROM orders")}), checkpointer=InMemorySaver())
     with TestClient(app) as c:

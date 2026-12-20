@@ -27,12 +27,20 @@ Always on, in every mode: the SQL engine has no file-system or network access, a
 ```bash
 # on the server, in the project folder, with .env and your data folder in place
 docker compose run --rm api python scripts/bootstrap.py    # once: train models, build search index
-docker compose run --rm api python scripts/warm_cache.py   # once: save answers to the suggested questions
+docker compose run --rm -it api python scripts/warm_cache.py --review   # once: approve answers to the suggested questions
 docker compose up -d --build                               # website on http://<server>:8501
 ```
 
 Put HTTPS in front of port 8501 (e.g. Caddy, nginx, or your cloud provider's load balancer) and make sure the proxy
 sends the `X-Forwarded-For` header, so per-visitor limits see real visitor IPs.
+
+## Only verified answers are saved
+
+`scripts/warm_cache.py` saves an answer only if it passes the quality gate: it completed, used real data, has no
+apology/error text, every tool error was fixed, and **every number in it appears in the data the tools returned**.
+Add `--review` to approve each answer yourself, `--judge` for an AI fact-check, `--consistency` to require the same
+numbers on two runs. `--audit --fix` re-checks and removes saved answers that no longer pass. Rejections and reasons
+are logged in `artifacts/cache_rejected.jsonl`.
 
 ## After deploying
 

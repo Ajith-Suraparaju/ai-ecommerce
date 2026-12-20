@@ -86,7 +86,7 @@ class OpsAgent:
             elif isinstance(m, ToolMessage):
                 for s in reversed(steps):
                     if s["tool"] == m.name and "observation" not in s:
-                        s["observation"] = str(m.content)[:800]
+                        s["observation"] = str(m.content)[:6000]
                         break
         return {"answer": _text(msgs[-1]), "steps": steps, "thread_id": thread_id,
                 "memory_messages": len(msgs), "latency_s": round(time.perf_counter() - t0, 2)}

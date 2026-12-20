@@ -67,7 +67,7 @@ def run_openai_style_agent(question: str, max_steps: int = 8, client=None) -> di
                 args = {}
             fn = TOOLS_BY_NAME.get(c.function.name)
             observation = fn(**args) if fn else json.dumps({"error": f"unknown tool {c.function.name}"})
-            trace.append({"step": step, "tool": c.function.name, "args": args, "observation": observation[:800]})
+            trace.append({"step": step, "tool": c.function.name, "args": args, "observation": observation[:6000]})
             messages.append({"role": "tool", "tool_call_id": c.id, "content": observation})
     return {"answer": "Stopped: step limit reached.", "steps": trace, "n_steps": max_steps,
             "latency_s": round(time.perf_counter() - t0, 2)}
@@ -97,7 +97,7 @@ def run_gemini_agent(question: str, max_steps: int = 8) -> dict[str, Any]:
             args = dict(fc.args or {})
             fn = TOOLS_BY_NAME.get(fc.name)
             observation = fn(**args) if fn else json.dumps({"error": f"unknown tool {fc.name}"})
-            trace.append({"step": step, "tool": fc.name, "args": args, "observation": observation[:800]})
+            trace.append({"step": step, "tool": fc.name, "args": args, "observation": observation[:6000]})
             parts.append(types.Part.from_function_response(name=fc.name, response={"result": observation}))
         contents.append(types.Content(role="user", parts=parts))
     return {"answer": "Stopped: step limit reached.", "steps": trace, "n_steps": max_steps,

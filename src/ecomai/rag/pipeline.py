@@ -132,6 +132,7 @@ class RAGPipeline:
             "answer": answer,
             "sources": [{"rank": i, "doc_id": d.metadata.get("doc_id"), "type": d.metadata.get("type"),
                          "score": sc, "snippet": d.page_content[:240]} for i, (d, sc) in enumerate(hits, 1)],
+            "evidence": format_context(docs)[:6000],
             "retrieval_ms": round(t_retrieval * 1000, 1),
             "total_ms": round((time.perf_counter() - t0) * 1000, 1),
             "store": self.kind,

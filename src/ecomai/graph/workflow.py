@@ -276,9 +276,11 @@ class CXWorkflow:
             itr = out["__interrupt__"][0]
             return {"status": "awaiting_approval", "thread_id": thread_id, "interrupt": itr.value,
                     "trace": out.get("trace", [])}
+        evidence = json.dumps({"sql": out.get("sql"), "data": out.get("data"), "context": out.get("context"),
+                               "refund": out.get("refund")}, default=str)[:6000]
         return {"status": "completed", "thread_id": thread_id, "answer": out.get("answer"),
                 "route": out.get("route"), "sql": out.get("sql"), "refund": out.get("refund"),
-                "approval": out.get("approval"), "trace": out.get("trace", [])}
+                "approval": out.get("approval"), "trace": out.get("trace", []), "evidence": evidence}
 
     def run(self, question: str, thread_id: str) -> dict:
         cfg = {"configurable": {"thread_id": thread_id}}

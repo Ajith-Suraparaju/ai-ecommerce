@@ -77,7 +77,7 @@ def api(limiter, scripted):
     usage._limiter = limiter
     get_cache().clear()
     llm = scripted([AIMessage("", tool_calls=[{"name": "get_business_kpis", "args": {}, "id": "1"}]),
-                    AIMessage("Here are the KPIs.")])
+                    AIMessage("Here are the business KPIs you asked for.")])
     agent_mod._agent = agent_mod.OpsAgent(llm=llm)
     with TestClient(app) as c:
         c.headers["Authorization"] = "Bearer " + c.post(

@@ -266,6 +266,15 @@ class ResponseCache:
             self._save()
             return len(keys)
 
+    def entries(self) -> list[tuple[str, dict]]:
+        return list(self._data.items())
+
+    def delete_key(self, key: str) -> None:
+        with self._lock:
+            if self._data.pop(key, None) is not None:
+                self._vectors.pop(key, None)
+                self._save()
+
     def clear(self, namespace: str | None = None) -> int:
         with self._lock:
             keys = [k for k, v in self._data.items() if namespace in (None, v["namespace"])]
@@ -310,6 +319,15 @@ def cached(namespace: str, question: str, compute: Callable[[], dict], *,
     if before_compute is not None:
         before_compute()
     result = compute()
-    if (should_store or (lambda r: is_grounded(namespace, r)))(result):
+    if should_store is None:  # default: the automatic quality gate (grounded, no errors, numbers in the data)
+        from ecomai.core.quality import check_answer, verification_record
+
+        verdict = check_answer(namespace, question, result)
+        if verdict.ok:
+            cache.set(namespace, question, {**result, "verification": verification_record(verdict, ["auto"])},
+                      **params)
+        else:
+            log.info("Not saved [%s] %s -> %s", namespace, question[:50], "; ".join(verdict.reasons))
+    elif should_store(result):
         cache.set(namespace, question, result, **params)
     return {**result, "cached": False}

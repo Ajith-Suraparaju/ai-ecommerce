@@ -12,7 +12,7 @@ from ecomai.api.schemas import (
 )
 from ecomai.api.security import User, get_current_user, require_owner
 from ecomai.api.visitor import get_visitor
-from ecomai.core.cache import cached, get_cache, is_grounded
+from ecomai.core.cache import cached, get_cache
 from ecomai.core.usage import Visitor, get_limiter
 from ecomai.core.config import get_settings
 from ecomai.core.exceptions import ModelNotTrainedError
@@ -225,8 +225,11 @@ async def mcp_agent(req: AgentRequest, _: User = Depends(get_current_user),
         return hit
     get_limiter().consume(visitor)
     res = await run_mcp_agent(req.question)
-    if is_grounded("mcp_agent", res):
-        cache.set("mcp_agent", req.question, res)
+    from ecomai.core.quality import check_answer, verification_record
+
+    verdict = check_answer("mcp_agent", req.question, res)
+    if verdict.ok:
+        cache.set("mcp_agent", req.question, {**res, "verification": verification_record(verdict, ["auto"])})
     return {**res, "cached": False}
 
 

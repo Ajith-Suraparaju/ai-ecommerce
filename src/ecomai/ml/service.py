@@ -21,23 +21,21 @@ MODELS = {
 }
 
 
-def _sample(df, name: str):
-    """Large tables are randomly sampled for training (same accuracy, far faster)."""
+@lru_cache(maxsize=1)
+def order_features():
+    """Training rows. DuckDB joins and samples (ML_MAX_ROWS), so only the sample reaches Python."""
     n = get_settings().ml_max_rows
-    if len(df) > n:
-        log.info("Sampling %s: %d -> %d rows for training", name, len(df), n)
-        return df.sample(n, random_state=42).reset_index(drop=True)
+    df = build_order_features(sample=n)
+    log.info("order_features: %d training rows (sampled inside DuckDB, max %d)", len(df), n)
     return df
 
 
 @lru_cache(maxsize=1)
-def order_features():
-    return _sample(build_order_features(), "order_features")
-
-
-@lru_cache(maxsize=1)
 def customer_rfm():
-    return _sample(build_customer_rfm(), "customer_rfm")
+    n = get_settings().ml_max_rows
+    df = build_customer_rfm(sample=n)
+    log.info("customer_rfm: %d training rows (sampled inside DuckDB, max %d)", len(df), n)
+    return df
 
 
 def train(which: list[str] | None = None) -> dict[str, Any]:

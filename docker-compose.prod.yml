@@ -1,0 +1,32 @@
+# Production on a cloud server. Use it together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Differences from the local setup:
+#   * only Caddy is reachable from the internet (ports 80/443, automatic HTTPS)
+#   * the website and the API have no public ports at all
+#   * public mode is forced on, and containers restart after a reboot
+services:
+  api:
+    environment:
+      PUBLIC_MODE: "true"
+    ports: !reset []
+
+  ui:
+    environment:
+      PUBLIC_MODE: "true"
+    ports: !reset []
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:?Set SITE_ADDRESS in .env, e.g. 203-0-113-10.sslip.io}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data          # certificates (kept across restarts)
+      - caddy_config:/config
+    depends_on: [ui]
+
+volumes:
+  caddy_data:
+  caddy_config:

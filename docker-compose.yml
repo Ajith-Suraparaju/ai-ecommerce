@@ -11,7 +11,10 @@ services:
       DATA_RAW_DIR: /data/raw
     volumes:
       - "${DATA_HOST_DIR:-./data/raw}:/data/raw:ro"   # e.g. DATA_HOST_DIR="C:/path/to/data/Raw"
-      - ./artifacts:/app/artifacts                    # models, index, saved answers, usage counters
+      # models, index, DuckDB file, saved answers, usage counters. A separate folder from the one
+      # run.ps1 uses, so the Docker build never overwrites your working Windows setup.
+      - "${ARTIFACTS_HOST_DIR:-./artifacts_docker}:/app/artifacts"
+      - hf_cache:/home/app/.cache                     # embedding model: downloaded once, kept
     # Not published to the internet: only the website talks to the API (over the internal network).
     # For local testing of /docs you can expose it on this machine only:
     ports: ["127.0.0.1:8000:8000"]
@@ -32,3 +35,6 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  hf_cache:

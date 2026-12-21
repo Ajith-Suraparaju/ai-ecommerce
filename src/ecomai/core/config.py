@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     rag_top_k: int = 5
     rag_max_reviews: int = 3000  # keep free-tier friendly
     ml_max_rows: int = 200_000  # sample big tables for training speed
+    ml_n_jobs: int = 4  # parallel workers for training; more = more memory (ML_N_JOBS)
 
     # ---- API / auth -------------------------------------------------------
     jwt_secret: SecretStr = SecretStr("dev-only-secret-change-me-in-production-0123456789")
@@ -94,7 +95,8 @@ class Settings(BaseSettings):
     # ---- Derived paths ----------------------------------------------------
     @property
     def warehouse_path(self) -> Path:
-        return self.artifacts_dir / "warehouse.duckdb"
+        """The DuckDB file built by scripts/build_warehouse.py (override with WAREHOUSE_PATH)."""
+        return Path(os.getenv("WAREHOUSE_PATH") or self.artifacts_dir / "warehouse.duckdb")
 
     @property
     def models_dir(self) -> Path:

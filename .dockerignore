@@ -1,0 +1,17 @@
+# Keep the build small and secrets out of the image.
+# Data and artifacts are mounted at run time (see docker-compose.yml), never baked in.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+data/raw/
+data/Raw/
+artifacts/
+artifacts_docker/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.git/
+*.zip

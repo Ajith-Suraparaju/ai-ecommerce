@@ -1,0 +1,14 @@
+# Caddy: the only thing exposed to the internet. It gets a free HTTPS certificate from
+# Let's Encrypt automatically and forwards visitors to the Streamlit website.
+# SITE_ADDRESS comes from .env, e.g. 203-0-113-10.sslip.io  or  ai.yourname.com
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy ui:8501        # Streamlit (websockets are handled automatically)
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

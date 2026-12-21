@@ -129,7 +129,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["Health"])
     async def health():
-        from ecomai.data.loader import get_repository
+        from ecomai.data.loader import data_source, get_repository
 
         try:
             tables = sorted(get_repository().discover())
@@ -138,7 +138,8 @@ def create_app() -> FastAPI:
         return {"status": "ok", "version": __version__, "llm_configured": s.has_llm, "llm_provider": s.llm_provider, "currency": s.currency_symbol,
                 "llm_model": s.active_model,
                 "embedding_provider": s.embedding_provider, "vector_store": s.vector_store,
-                "data_dir": str(s.data_raw_dir), "tables_found": tables}
+                "data_source": data_source(), "data_dir": str(s.data_raw_dir),
+                "warehouse_file": str(s.warehouse_path), "tables_found": tables}
 
     for r in (data.router, llm.prompts_router, ml.router, llm.router, ai.rag, ai.agents, ai.graph, ai.mcp,
               ai.finetune, ai.cache_router):

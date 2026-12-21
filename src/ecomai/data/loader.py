@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+from functools import lru_cache
 from pathlib import Path
+
+import duckdb
 
 import pandas as pd
 
@@ -28,18 +32,45 @@ def _normalise(stem: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
 
 
-class DataRepository:
-    """Discovers, loads, validates and caches the 8 e-commerce tables."""
+def data_source(db_path: Path | None = None) -> str:
+    """'duckdb' when the warehouse file exists (fast, low memory), else 'csv' (raw files).
+    Force one with DATA_SOURCE=csv or DATA_SOURCE=duckdb."""
+    forced = os.getenv("DATA_SOURCE", "").strip().lower()
+    if forced in ("csv", "duckdb"):
+        return forced
+    return "duckdb" if Path(db_path or get_settings().warehouse_path).exists() else "csv"
 
-    def __init__(self, raw_dir: Path | None = None) -> None:
+
+@lru_cache(maxsize=4)
+def _readonly(path: str) -> duckdb.DuckDBPyConnection:
+    return duckdb.connect(path, read_only=True)
+
+
+class DataRepository:
+    """Discovers, loads, validates and caches the 8 e-commerce tables - from the DuckDB warehouse file when it
+    exists (built once by scripts/build_warehouse.py), otherwise from the raw csv / xlsx / parquet files."""
+
+    def __init__(self, raw_dir: Path | None = None, source: str = "auto") -> None:
         self.raw_dir = Path(raw_dir or get_settings().data_raw_dir)
+        self.db_path = get_settings().warehouse_path
+        self.source = data_source(self.db_path) if source == "auto" else source
         self._cache: dict[str, pd.DataFrame] = {}
         self._files: dict[str, Path] | None = None
+
+    def _db(self) -> duckdb.DuckDBPyConnection:
+        if not self.db_path.exists():
+            raise DataNotFoundError(f"Warehouse file not found: {self.db_path}. "
+                                    "Run `python scripts/build_warehouse.py`.")
+        return _readonly(str(self.db_path)).cursor()  # a cursor per call is thread-safe
 
     # ------------------------------------------------------------------ files
     def discover(self) -> dict[str, Path]:
         """Map table name -> file. A `table_map.json` in the folder wins if present."""
         if self._files is not None:
+            return self._files
+        if self.source == "duckdb":
+            names = {r[0] for r in self._db().execute("SHOW TABLES").fetchall()}
+            self._files = {t: self.db_path for t in TABLES if t in names}
             return self._files
         if not self.raw_dir.exists():
             raise DataNotFoundError(
@@ -98,8 +129,12 @@ class DataRepository:
             raise DataNotFoundError(f"Unknown table '{name}'. Options: {list(TABLES)}")
         path = self.discover().get(name)
         if path is None:
-            raise DataNotFoundError(f"No file found for table '{name}' in {self.raw_dir}")
-        df = self._validate(self._read(path), TABLES[name])
+            where = self.db_path if self.source == "duckdb" else self.raw_dir
+            raise DataNotFoundError(f"No data found for table '{name}' in {where}")
+        if self.source == "duckdb":  # already validated and typed when the file was built
+            df = self._db().execute(f"SELECT * FROM {name}").df()
+        else:
+            df = self._validate(self._read(path), TABLES[name])
         self._cache[name] = df
         log.info("Loaded %-14s %8d rows from %s", name, len(df), path.name)
         return df
@@ -117,6 +152,17 @@ class DataRepository:
 
     def profile(self) -> list[dict]:
         """Lightweight data-quality profile per table."""
+        if self.source == "duckdb":  # computed inside DuckDB: no need to load millions of rows into pandas
+            out, db = [], self._db()
+            for name in self.discover():
+                summ = db.execute(f"SUMMARIZE {name}").fetchall()  # one row per column
+                rows = db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+                dups = rows - db.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {name})").fetchone()[0]
+                nulls = [float(r[-1]) for r in summ if r[-1] is not None]  # null_percentage column
+                out.append({"table": name, "rows": int(rows), "columns": len(summ),
+                            "null_pct": round(sum(nulls) / max(len(nulls), 1), 2), "duplicate_rows": int(dups),
+                            "memory_mb": None})  # data stays on disk in file mode
+            return out
         out = []
         for name, df in self.load_all().items():
             out.append({

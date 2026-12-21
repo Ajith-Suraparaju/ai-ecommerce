@@ -22,6 +22,7 @@ from sklearn.model_selection import KFold, cross_val_score, train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from ecomai.core.config import get_settings
 from ecomai.data.features import ORDER_NUMERIC_FEATURES
 from ecomai.ml.base import BaseModel
 
@@ -41,7 +42,8 @@ class DeliveryTimeRegressor(BaseModel):
         candidates = {
             "linear_regression": make_pipeline(StandardScaler(), LinearRegression()),
             "ridge": make_pipeline(StandardScaler(), Ridge(alpha=1.0)),
-            "random_forest": RandomForestRegressor(n_estimators=200, min_samples_leaf=5, n_jobs=-1, random_state=SEED),
+            "random_forest": RandomForestRegressor(n_estimators=100, min_samples_leaf=10, max_samples=0.5,
+                                                   n_jobs=get_settings().ml_n_jobs, random_state=SEED),
             "hist_gradient_boosting": HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=SEED),
         }
         leaderboard = {}
@@ -66,7 +68,9 @@ class DeliveryTimeRegressor(BaseModel):
     def _importances(self, X, y) -> dict[str, float]:
         from sklearn.inspection import permutation_importance
 
-        r = permutation_importance(self.model, X, y, n_repeats=3, random_state=SEED, n_jobs=-1)
+        # n_jobs=None: one process. With n_jobs=-1 joblib starts one Python process per CPU core,
+        # each with its own copy of the model + data (16 cores -> out of memory in Docker).
+        r = permutation_importance(self.model, X, y, n_repeats=3, random_state=SEED, n_jobs=None)
         imp = dict(zip(self.features, np.round(r.importances_mean, 4)))
         return dict(sorted(imp.items(), key=lambda kv: -kv[1])[:8])
 

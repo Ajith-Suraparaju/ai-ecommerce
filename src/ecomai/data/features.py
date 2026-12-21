@@ -1,4 +1,4 @@
-"""Feature engineering with pandas + NumPy (vectorised, no loops).
+"""Feature engineering: joins in DuckDB SQL, final touches in pandas + NumPy.
 
 Builds two modelling tables:
 * ``order_features``  - one row per delivered order (delivery + review models)
@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ecomai.data.loader import DataRepository, get_repository
+from ecomai.data.loader import DataRepository
 
 EARTH_RADIUS_KM = 6371.0
 
@@ -28,88 +28,107 @@ ORDER_NUMERIC_FEATURES = [
 ]
 
 
-def build_order_features(repo: DataRepository | None = None) -> pd.DataFrame:
-    repo = repo or get_repository()
-    orders = repo.load("orders")
-    items = repo.load("order_items")
-    products = repo.load("products")
-    customers = repo.load("customers")
-    sellers = repo.load("sellers")
-    geo = repo.load("geolocation").groupby("zip_code_prefix", as_index=False)[
-        ["geolocation_lat", "geolocation_lng"]].mean()
+def _sample_clause(sample: int | None, key: str) -> str:
+    """Deterministic random sample, done inside DuckDB (same rows every run)."""
+    return f"ORDER BY hash({key}) LIMIT {int(sample)}" if sample else ""
 
-    p = products.assign(
-        weight_kg=products.product_weight_g / 1000,
-        volume_l=products.product_length_cm * products.product_height_cm * products.product_width_cm / 1000,
-    )[["product_id", "weight_kg", "volume_l"]]
 
-    it = items.merge(p, on="product_id", how="left").merge(
-        sellers[["seller_id", "seller_state", "seller_zip_code_prefix"]], on="seller_id", how="left")
-    agg = it.groupby("order_id").agg(
-        n_items=("order_item_id", "count"),
-        item_price=("price", "sum"),
-        freight_value=("freight_value", "sum"),
-        discount_rate=("discount_rate", "mean"),
-        weight_kg=("weight_kg", "sum"),
-        volume_l=("volume_l", "sum"),
-        seller_state=("seller_state", "first"),
-        seller_zip=("seller_zip_code_prefix", "first"),
-    ).reset_index()
+def build_order_features(repo: DataRepository | None = None, sample: int | None = None) -> pd.DataFrame:
+    """One row per delivered order. The joins run inside DuckDB, so memory stays low even for
+    millions of orders; with ``sample`` only that many rows ever reach Python."""
+    from ecomai.data.warehouse import Warehouse, get_warehouse
 
-    df = (orders.merge(agg, on="order_id", how="inner")
-          .merge(customers[["customer_id", "customer_state", "customer_zip_code_prefix",
-                            "customer_age", "customer_segment"]], on="customer_id", how="left"))
-
-    g = geo.set_index("zip_code_prefix")
-    c_lat = df.customer_zip_code_prefix.map(g.geolocation_lat)
-    c_lng = df.customer_zip_code_prefix.map(g.geolocation_lng)
-    s_lat = df.seller_zip.map(g.geolocation_lat)
-    s_lng = df.seller_zip.map(g.geolocation_lng)
-    df["distance_km"] = haversine_km(c_lat, c_lng, s_lat, s_lng)
-
-    if "order_payment" in repo.discover():
-        pay = repo.load("order_payment").groupby("order_id", as_index=False)["payment_installments"].max()
-        df = df.merge(pay, on="order_id", how="left")
-    else:
-        df["payment_installments"] = 1
-
-    ts = df.order_purchase_timestamp
-    df["same_state"] = (df.customer_state == df.seller_state).astype(int)
-    df["freight_ratio"] = df.freight_value / df.item_price.replace(0, np.nan)
-    df["estimated_days"] = (df.order_estimated_delivery_date - ts).dt.days
-    df["purchase_dow"] = ts.dt.dayofweek
-    df["purchase_month"] = ts.dt.month
-    df["delivery_days"] = (df.order_delivered_customer_date - ts).dt.total_seconds() / 86400
-    df["is_late"] = (df.order_delivered_customer_date > df.order_estimated_delivery_date).astype(int)
-
-    if "order_reviews" in repo.discover():
-        rev = repo.load("order_reviews").groupby("order_id", as_index=False)["review_score"].mean()
-        df = df.merge(rev, on="order_id", how="left")
-        df["is_bad_review"] = (df.review_score <= 2).astype("Int64").where(df.review_score.notna())
-
-    df = df[df.order_status.eq("delivered") & df.delivery_days.notna()]
+    wh = Warehouse(repo) if repo is not None else get_warehouse()
+    tables = set(wh.tables())
+    has_pay, has_rev = "order_payment" in tables, "order_reviews" in tables
+    keep = "WHERE order_id IN (SELECT order_id FROM o)"   # only the sampled orders are joined
+    sql = f"""
+    WITH o AS (
+        SELECT * FROM orders
+        WHERE order_status = 'delivered' AND order_delivered_customer_date IS NOT NULL
+        {_sample_clause(sample, "order_id")}),
+    geo AS (
+        SELECT zip_code_prefix, AVG(geolocation_lat) AS lat, AVG(geolocation_lng) AS lng
+        FROM geolocation GROUP BY 1),
+    it AS (
+        SELECT i.order_id,
+               COUNT(i.order_item_id)                       AS n_items,
+               SUM(i.price)                                 AS item_price,
+               SUM(i.freight_value)                         AS freight_value,
+               AVG(i.discount_rate)                         AS discount_rate,
+               SUM(p.product_weight_g / 1000.0)             AS weight_kg,
+               SUM(p.product_length_cm * p.product_height_cm * p.product_width_cm / 1000.0) AS volume_l,
+               arg_min(s.seller_state, i.order_item_id)     AS seller_state,
+               arg_min(s.seller_zip_code_prefix, i.order_item_id) AS seller_zip
+        FROM (SELECT * FROM order_items {keep}) i
+        LEFT JOIN products p USING (product_id)
+        LEFT JOIN sellers  s USING (seller_id)
+        GROUP BY 1),
+    {"pay AS (SELECT order_id, MAX(payment_installments) AS payment_installments FROM order_payment " + keep + " GROUP BY 1)," if has_pay else ""}
+    {"rev AS (SELECT order_id, AVG(review_score) AS review_score FROM order_reviews " + keep + " GROUP BY 1)," if has_rev else ""}
+    base AS (
+        SELECT o.*, it.* EXCLUDE (order_id),
+               c.customer_state, c.customer_zip_code_prefix, c.customer_age, c.customer_segment,
+               {"pay.payment_installments" if has_pay else "1"} AS payment_installments,
+               {"rev.review_score" if has_rev else "NULL::DOUBLE"} AS review_score,
+               cg.lat AS c_lat, cg.lng AS c_lng, sg.lat AS s_lat, sg.lng AS s_lng
+        FROM o
+        JOIN it USING (order_id)
+        LEFT JOIN customers c USING (customer_id)
+        {"LEFT JOIN pay USING (order_id)" if has_pay else ""}
+        {"LEFT JOIN rev USING (order_id)" if has_rev else ""}
+        LEFT JOIN geo cg ON cg.zip_code_prefix = c.customer_zip_code_prefix
+        LEFT JOIN geo sg ON sg.zip_code_prefix = it.seller_zip)
+    SELECT * EXCLUDE (c_lat, c_lng, s_lat, s_lng),
+           2 * {EARTH_RADIUS_KM} * asin(sqrt(
+               pow(sin(radians(s_lat - c_lat) / 2), 2)
+               + cos(radians(c_lat)) * cos(radians(s_lat)) * pow(sin(radians(s_lng - c_lng) / 2), 2)
+           )) AS distance_km,
+           (customer_state = seller_state)::INT AS same_state,
+           freight_value / NULLIF(item_price, 0) AS freight_ratio,
+           floor((epoch(order_estimated_delivery_date) - epoch(order_purchase_timestamp)) / 86400) AS estimated_days,
+           isodow(order_purchase_timestamp) - 1 AS purchase_dow,
+           month(order_purchase_timestamp) AS purchase_month,
+           (epoch(order_delivered_customer_date) - epoch(order_purchase_timestamp)) / 86400 AS delivery_days,
+           COALESCE((order_delivered_customer_date > order_estimated_delivery_date)::INT, 0) AS is_late,
+           CASE WHEN review_score IS NULL THEN NULL ELSE (review_score <= 2)::INT END AS is_bad_review
+    FROM base
+    """
+    df = wh.internal_frame(sql)
+    df["same_state"] = df["same_state"].fillna(0).astype(int)
+    df["is_bad_review"] = df["is_bad_review"].astype("Int64")
     df[ORDER_NUMERIC_FEATURES] = df[ORDER_NUMERIC_FEATURES].apply(pd.to_numeric, errors="coerce")
     df[ORDER_NUMERIC_FEATURES] = df[ORDER_NUMERIC_FEATURES].fillna(df[ORDER_NUMERIC_FEATURES].median())
-    return df.reset_index(drop=True)
+    return df.sort_values("order_id").reset_index(drop=True)
 
 
-def build_customer_rfm(repo: DataRepository | None = None) -> pd.DataFrame:
-    """Recency / Frequency / Monetary per unique customer."""
-    repo = repo or get_repository()
-    orders = repo.load("orders")
-    items = repo.load("order_items")
-    customers = repo.load("customers")
-    value = items.assign(v=items.price * (1 - items.discount_rate.fillna(0)) + items.freight_value) \
-        .groupby("order_id", as_index=False).v.sum()
-    df = orders.merge(value, on="order_id").merge(
-        customers[["customer_id", "customer_unique_id", "customer_age", "customer_segment"]],
-        on="customer_id")
-    snapshot = df.order_purchase_timestamp.max() + pd.Timedelta(days=1)
-    rfm = df.groupby("customer_unique_id").agg(
-        recency_days=("order_purchase_timestamp", lambda s: (snapshot - s.max()).days),
-        frequency=("order_id", "nunique"),
-        monetary=("v", "sum"),
-        age=("customer_age", "first"),
-        segment=("customer_segment", "first"),
-    ).reset_index()
-    return rfm
+def build_customer_rfm(repo: DataRepository | None = None, sample: int | None = None) -> pd.DataFrame:
+    """Recency / Frequency / Monetary per unique customer, computed inside DuckDB."""
+    from ecomai.data.warehouse import Warehouse, get_warehouse
+
+    wh = Warehouse(repo) if repo is not None else get_warehouse()
+    sql = f"""
+    WITH cu AS (
+        SELECT DISTINCT c.customer_unique_id FROM customers c JOIN orders o USING (customer_id)
+        {_sample_clause(sample, "customer_unique_id")}),
+    snap AS (
+        SELECT MAX(order_purchase_timestamp) + INTERVAL 1 DAY AS snapshot FROM orders
+        WHERE order_id IN (SELECT order_id FROM order_items)),
+    df AS (
+        SELECT o.order_id, o.order_purchase_timestamp AS ts,
+               c.customer_unique_id, c.customer_age, c.customer_segment
+        FROM customers c JOIN cu USING (customer_unique_id) JOIN orders o USING (customer_id)),
+    v AS (
+        SELECT order_id, SUM(price * (1 - COALESCE(discount_rate, 0)) + freight_value) AS v
+        FROM order_items WHERE order_id IN (SELECT order_id FROM df) GROUP BY 1)
+    SELECT customer_unique_id,
+           floor((epoch(any_value(snapshot)) - epoch(MAX(ts))) / 86400)::BIGINT AS recency_days,
+           COUNT(DISTINCT order_id) AS frequency,
+           SUM(v) AS monetary,
+           arg_min(customer_age, order_id) AS age,
+           arg_min(customer_segment, order_id) AS segment
+    FROM df JOIN v USING (order_id), snap
+    GROUP BY customer_unique_id
+    """
+    df = wh.internal_frame(sql)
+    return df.sort_values("customer_unique_id").reset_index(drop=True)

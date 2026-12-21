@@ -26,9 +26,12 @@ prompts_router = APIRouter(prefix="/prompts", tags=["2 · CRUD: Prompt Library"]
 
 @lru_cache(maxsize=1)
 def _bpe() -> concepts.BPETokenizer:
-    from ecomai.data.loader import get_repository
+    from ecomai.data.warehouse import get_warehouse
 
-    corpus = get_repository().load("order_reviews").review_comment_message.dropna().head(3000).tolist()
+    # only the 3,000 reviews it needs - not the whole table
+    corpus = get_warehouse().query("SELECT review_comment_message FROM order_reviews "
+                                   "WHERE review_comment_message IS NOT NULL", limit=3000
+                                   ).review_comment_message.tolist()
     return concepts.BPETokenizer(vocab_size=400).train(corpus)
 
 

@@ -81,3 +81,14 @@ def test_stats_match_libraries():
     X = rng.normal(size=(100, 3))
     assert ols_normal_equation(X, X @ [1, -2, 3] + 4)["matches_sklearn"]
     assert pca_svd(rng.normal(size=(200, 5)))["matches_sklearn"]
+
+
+def test_features_are_sampled_inside_duckdb():
+    from ecomai.data.features import build_customer_rfm
+
+    full, s = build_order_features(), build_order_features(sample=300)
+    assert len(s) == 300 and s.order_id.is_unique and set(s.order_id) <= set(full.order_id)
+    assert s.equals(build_order_features(sample=300))            # same rows every run
+    assert s.delivery_days.notna().all() and s[["distance_km", "item_price"]].notna().all().all()
+    rfm = build_customer_rfm(sample=200)
+    assert len(rfm) == 200 and rfm.customer_unique_id.is_unique and rfm.frequency.ge(1).all()

@@ -28,7 +28,7 @@ def test_cache_can_be_disabled(tmp_path, monkeypatch):
 
 def test_cached_helper_computes_once():
     calls = []
-    compute = lambda: calls.append(1) or {"answer": "The answer is forty-two in total."}  # noqa: E731
+    compute = lambda: calls.append(1) or {"answer": "The answer is forty-two in total."} 
     first, second = cached("t", "unique q 1", compute), cached("t", "Unique Q 1?", compute)
     assert len(calls) == 1 and first["cached"] is False and second["cached"] is True
 

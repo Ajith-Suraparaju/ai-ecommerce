@@ -11,7 +11,7 @@ import threading
 import duckdb
 import pandas as pd
 
-from ecomai.core.config import hide_pii
+from ecomai.core.config import get_settings, hide_pii
 from ecomai.core.exceptions import UnsafeQueryError
 from ecomai.core.logging import get_logger
 from ecomai.data.loader import DataRepository, get_repository
@@ -37,10 +37,11 @@ class Warehouse:
         self._build()
 
     def _build(self) -> None:
-        for name, df in self.repo.load_all().items():
-            self.con.register(f"_{name}_df", df)
-            self.con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM _{name}_df")
         tables = set(self.repo.discover())
+        if self.repo.source == "duckdb":
+            self._attach_file(tables)
+        else:
+            self._load_frames()
         if {"orders", "order_items", "customers"} <= tables:
             self.con.execute("""
                 CREATE OR REPLACE VIEW order_facts AS
@@ -59,10 +60,16 @@ class Warehouse:
                 LEFT JOIN customers c USING (customer_id)
                 GROUP BY ALL
             """)
-        if hide_pii():  # public deployments: people's names never reach SQL answers
+        if hide_pii() and self.repo.source != "duckdb":  # file mode handles names in _attach_file
             for table, col in PII_COLUMNS:
                 if table in tables and col in [c[0] for c in self.con.execute(f"DESCRIBE {table}").fetchall()]:
                     self.con.execute(f"ALTER TABLE {table} DROP COLUMN {col}")
+        # Memory cap: past this DuckDB spills to a temp folder instead of the OS killing the process
+        # (important in Docker / small servers). Set DUCKDB_MEMORY_LIMIT, e.g. 2GB, to change it.
+        tmp = get_settings().artifacts_dir / "duckdb_tmp"
+        tmp.mkdir(parents=True, exist_ok=True)
+        self.con.execute(f"SET temp_directory='{tmp.as_posix()}'")
+        self.con.execute(f"SET memory_limit='{os.getenv('DUCKDB_MEMORY_LIMIT', '1GB')}'")
         # Security: everything is loaded, so cut DuckDB off from the file system and network.
         # Without this an LLM-written query like read_text('.env') could leak secrets.
         # lock_configuration stops any later query from switching it back on.
@@ -70,9 +77,46 @@ class Warehouse:
         self.con.execute("SET lock_configuration = true")
         log.info("Warehouse ready with tables: %s", self.tables())
 
+    def _load_frames(self) -> None:
+        """CSV mode: read every raw file into pandas, then into in-memory DuckDB tables."""
+        for name, df in self.repo.load_all().items():
+            self.con.register(f"_{name}_df", df)
+            self.con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM _{name}_df")
+            self.con.unregister(f"_{name}_df")
+
+    def _attach_file(self, tables: set[str]) -> None:
+        """File mode: attach the warehouse file read-only and expose each table as a view - data stays on disk,
+        so startup is instant and memory stays low."""
+        self.con.execute(f"ATTACH '{self.repo.db_path.as_posix()}' AS wh (READ_ONLY)")
+        names_in_file = [(t, c) for t, c in PII_COLUMNS if t in tables and c in
+                         [r[0] for r in self.con.execute(f"DESCRIBE wh.main.{t}").fetchall()]]
+        if hide_pii() and names_in_file:
+            # The attached file itself would still be queryable (wh.main.customers), so copy only the safe
+            # columns into memory and detach the file completely. Rebuild the file to avoid this cost.
+            log.warning("Warehouse file contains people's names but HIDE_PII is on - copying safe columns into "
+                        "memory. Rebuild with PUBLIC_MODE=true: python scripts/build_warehouse.py --force")
+            for t in tables:
+                cols = [r[0] for r in self.con.execute(f"DESCRIBE wh.main.{t}").fetchall()
+                        if (t, r[0]) not in PII_COLUMNS]
+                self.con.execute(f"CREATE TABLE {t} AS SELECT {', '.join(cols)} FROM wh.main.{t}")
+            self.con.execute("DETACH wh")
+        else:
+            for t in tables:
+                self.con.execute(f"CREATE VIEW {t} AS SELECT * FROM wh.main.{t}")
+        log.info("Warehouse: using DuckDB file %s", self.repo.db_path)
+
     def tables(self) -> list[str]:
         return [r[0] for r in self.con.execute("SHOW TABLES").fetchall()
                 if not r[0].startswith("_")]
+
+    def internal_frame(self, sql: str) -> pd.DataFrame:
+        """Run a query written by *our own code* (never user/LLM text): no row limit, no timeout.
+
+        Used for feature engineering, where DuckDB does the joins and sampling so that Python
+        only receives the final rows instead of millions of raw ones.
+        """
+        with self._lock:
+            return self.con.execute(sql).df()
 
     def query(self, sql: str, limit: int = 500) -> pd.DataFrame:
         """Execute a *read-only* SELECT/WITH query with a row limit."""

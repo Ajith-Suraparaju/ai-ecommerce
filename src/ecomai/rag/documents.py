@@ -29,21 +29,27 @@ class EcommerceTableLoader(BaseLoader):
     def __init__(self, source: Source, repo: DataRepository | None = None, max_rows: int | None = None):
         self.source, self.repo, self.max_rows = source, repo or get_repository(), max_rows
 
-    # Shared per-product review stats
-    def _review_stats(self) -> pd.DataFrame:
-        items = self.repo.load("order_items")[["order_id", "product_id", "seller_id"]]
-        rev = self.repo.load("order_reviews")[["order_id", "review_score"]]
-        return items.merge(rev, on="order_id")
+    def _sql(self, sql: str) -> pd.DataFrame:
+        """Joins run inside DuckDB: only the finished rows reach Python (low memory)."""
+        from ecomai.data.warehouse import Warehouse, get_warehouse
+
+        wh = get_warehouse() if self.repo is get_repository() else Warehouse(self.repo)
+        return wh.internal_frame(sql)
+
+    def _limit(self) -> str:
+        return f"LIMIT {int(self.max_rows)}" if self.max_rows else ""
 
     def lazy_load(self) -> Iterator[Document]:
         yield from getattr(self, f"_{self.source}")()
 
     def _products(self) -> Iterator[Document]:
-        p = self.repo.load("products")
-        stats = self._review_stats().groupby("product_id").review_score.agg(["mean", "count"])
-        p = p.join(stats, on="product_id")
+        p = self._sql(f"""
+            SELECT p.*, st."mean", st."count" FROM products p LEFT JOIN (
+                SELECT i.product_id, AVG(r.review_score) AS "mean", COUNT(r.review_score) AS "count"
+                FROM order_items i JOIN order_reviews r USING (order_id) GROUP BY 1) st USING (product_id)
+            ORDER BY p.product_id {self._limit()}""")
         cur = get_settings().currency_symbol
-        for r in p.head(self.max_rows).itertuples():
+        for r in p.itertuples():
             rating = f"{r.mean:.2f}/5 from {int(r.count)} reviews" if pd.notna(r.mean) else "no reviews yet"
             margin = (r.price - r.cost) / r.price * 100 if r.price else 0
             text = (f"Product: {r.product_name} (brand {r.product_brand}), category {r.product_category_name}. "
@@ -56,14 +62,15 @@ class EcommerceTableLoader(BaseLoader):
                 "avg_rating": float(r.mean) if pd.notna(r.mean) else -1.0})
 
     def _sellers(self) -> Iterator[Document]:
-        s = self.repo.load("sellers")
-        o = self.repo.load("orders")[["order_id", "order_delivered_customer_date", "order_estimated_delivery_date"]]
-        o["late"] = o.order_delivered_customer_date > o.order_estimated_delivery_date
-        st = (self._review_stats().merge(o[["order_id", "late"]], on="order_id")
-              .groupby("seller_id").agg(score=("review_score", "mean"), orders=("order_id", "nunique"),
-                                        late=("late", "mean")))
-        s = s.join(st, on="seller_id")
-        for r in s.head(self.max_rows).itertuples():
+        s = self._sql(f"""
+            SELECT s.*, st.score, st.orders, st.late FROM sellers s LEFT JOIN (
+                SELECT i.seller_id, AVG(r.review_score) AS score, COUNT(DISTINCT i.order_id) AS orders,
+                       AVG(COALESCE((o.order_delivered_customer_date > o.order_estimated_delivery_date)::INT, 0))
+                           AS late
+                FROM order_items i JOIN order_reviews r USING (order_id) JOIN orders o USING (order_id)
+                GROUP BY 1) st USING (seller_id)
+            ORDER BY s.seller_id {self._limit()}""")
+        for r in s.itertuples():
             contact = "" if hide_pii() else f" (contact {r.seller_contact_name})"
             text = (f"Seller {r.seller_company_name}{contact} based in {r.seller_city}, "
                     f"{r.seller_state}. Fulfilled {0 if pd.isna(r.orders) else int(r.orders)} reviewed orders with an "
@@ -74,11 +81,15 @@ class EcommerceTableLoader(BaseLoader):
                 "state": r.seller_state, "avg_score": float(0 if pd.isna(r.score) else r.score)})
 
     def _reviews(self) -> Iterator[Document]:
-        rev = self.repo.load("order_reviews").dropna(subset=["review_comment_message"])
-        items = self.repo.load("order_items").drop_duplicates("order_id")[["order_id", "product_id", "seller_id"]]
-        prod = self.repo.load("products")[["product_id", "product_name", "product_category_name"]]
-        df = rev.merge(items, on="order_id", how="left").merge(prod, on="product_id", how="left")
-        df = df.sort_values("review_creation_date", ascending=False).head(self.max_rows)
+        df = self._sql(f"""
+            SELECT r.*, i.product_id, i.seller_id, p.product_name, p.product_category_name
+            FROM order_reviews r
+            LEFT JOIN (SELECT order_id, arg_min(product_id, order_item_id) AS product_id,
+                              arg_min(seller_id, order_item_id) AS seller_id
+                       FROM order_items GROUP BY 1) i USING (order_id)
+            LEFT JOIN products p USING (product_id)
+            WHERE r.review_comment_message IS NOT NULL
+            ORDER BY r.review_creation_date DESC, r.review_id {self._limit()}""")
         for r in df.itertuples():
             title = r.review_comment_title if isinstance(r.review_comment_title, str) else ""
             text = (f"Review ({int(r.review_score)}/5) for {r.product_name} [{r.product_category_name}] "

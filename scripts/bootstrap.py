@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # build_warehouse.py
 
 from ecomai.core.config import get_settings  # noqa: E402
 
@@ -21,8 +22,14 @@ def step(title: str):
     return time.perf_counter()
 
 
-def main(skip_rag: bool) -> None:
+def main(skip_rag: bool, rebuild_warehouse: bool = False) -> None:
     s = get_settings()
+    t = step("0. DuckDB warehouse file")
+    import build_warehouse
+
+    build_warehouse.build(force=rebuild_warehouse)
+    print(f"  ({time.perf_counter() - t:.1f}s)")
+
     t = step("1. Data")
     from ecomai.data.loader import get_repository
 
@@ -63,4 +70,6 @@ def main(skip_rag: bool) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-rag", action="store_true")
-    main(ap.parse_args().skip_rag)
+    ap.add_argument("--rebuild-warehouse", action="store_true", help="rebuild the DuckDB file even if up to date")
+    a = ap.parse_args()
+    main(a.skip_rag, a.rebuild_warehouse)

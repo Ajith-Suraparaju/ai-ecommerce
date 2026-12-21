@@ -22,11 +22,18 @@
 Always on, in every mode: the SQL engine has no file-system or network access, and queries stop after
 `SQL_TIMEOUT_SECONDS` (15 s).
 
+## Data: one DuckDB file instead of the raw files
+
+`python scripts/build_warehouse.py` converts the 8 raw tables into `artifacts/warehouse.duckdb` (compressed,
+validated, typed). The app then attaches that file read-only: near-instant startup, low memory, and **the raw
+csv files are not needed on the server** - copy only the `artifacts/` folder. Build it with `PUBLIC_MODE=true`
+so people's names are never stored in the file at all. `--status` shows whether it is up to date.
+
 ## Docker (any VPS / cloud VM)
 
 ```bash
 # on the server, in the project folder, with .env and your data folder in place
-docker compose run --rm api python scripts/bootstrap.py    # once: train models, build search index
+docker compose run --rm api python scripts/bootstrap.py    # once: DuckDB file, models, search index
 docker compose run --rm -it api python scripts/warm_cache.py --review   # once: approve answers to the suggested questions
 docker compose up -d --build                               # website on http://<server>:8501
 ```
@@ -47,3 +54,19 @@ are logged in `artifacts/cache_rejected.jsonl`.
 1. Open the site, ask a suggested question (⚡ instant) and one new question.
 2. Check `/agents/usage` is counting (from the server: `curl 127.0.0.1:8000/agents/usage`).
 3. Log in to the API docs with the admin account only from the server itself.
+
+
+## Cloud server (recommended): Docker + Caddy HTTPS
+
+One small Ubuntu server with 4 GB RAM runs everything; Caddy adds free, automatic HTTPS.
+
+* `docker-compose.prod.yml` - only Caddy is public (80/443); website and API have no public ports.
+* `deploy/Caddyfile` - HTTPS for `SITE_ADDRESS` (`<ip-with-dashes>.sslip.io` works without buying a domain).
+* The server needs **no raw csv files**: upload `warehouse.duckdb` (built with `PUBLIC_MODE=true`)
+  and run `bootstrap.py` there, which trains models and builds the index with the server's own
+  library versions.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm api python scripts/bootstrap.py
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```

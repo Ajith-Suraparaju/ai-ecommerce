@@ -13,7 +13,11 @@ COPY .streamlit ./.streamlit
 COPY scripts ./scripts
 COPY data/knowledge ./data/knowledge
 
-RUN useradd -m app && mkdir -p /app/artifacts && chown -R app /app
+# /home/app/.cache must exist and belong to "app" BEFORE the volume is mounted there,
+# otherwise Docker creates it owned by root and the embedding model can't be downloaded.
+RUN useradd -m app && mkdir -p /app/artifacts /home/app/.cache/huggingface \
+ && chown -R app /app /home/app/.cache
+ENV HF_HOME=/home/app/.cache/huggingface
 USER app
 EXPOSE 8000 8501
 CMD ["uvicorn", "ecomai.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

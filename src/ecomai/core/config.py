@@ -1,4 +1,4 @@
-"""Centralised, type-safe settings (Pydantic Settings).
+﻿"""Centralised, type-safe settings (Pydantic Settings).
 
 Every value can be overridden with an environment variable or a `.env` file,
 e.g. ``DATA_RAW_DIR="C:/AI Project/Data/Raw"``.
@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     openrouter_fallback_models: str = ("google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-lightning:free,"
                                        "recursive/flint-v1.1:free")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    openrouter_site_url: str = "https://github.com/Ajith-Suraparaju/ai-ecommerce-playground"
+    openrouter_site_url: str = "https://github.com/Ajith-Suraparaju/ai-ecommerce"
     openrouter_app_name: str = "E-commerce AI Playground"
     llm_temperature: float = 0.2
     llm_max_output_tokens: int = 1024

@@ -1,4 +1,4 @@
-﻿"""Streamlit front-end for the E-commerce AI Playground. Talks to the FastAPI backend only.
+"""Streamlit front-end for the E-commerce AI Playground. Talks to the FastAPI backend only.
 
     streamlit run ui/app.py
 """
@@ -18,7 +18,7 @@ API = os.getenv("API_BASE_URL", "http://localhost:8000")
 USER, PASSWORD = os.getenv("DEMO_USERNAME", "recruiter"), os.getenv("DEMO_PASSWORD", "hire-me")
 GITHUB = os.getenv("GITHUB_URL", "https://github.com/Ajith-Suraparaju/ai-ecommerce")
 
-st.set_page_config(page_title="E-commerce AI Playground", page_icon="ðŸ›’", layout="wide")
+st.set_page_config(page_title="E-commerce AI Playground", page_icon="🛒", layout="wide")
 st.markdown("""
 <style>
   .block-container {padding-top: 1.6rem; max-width: 1300px;}
@@ -88,7 +88,7 @@ def api(method: str, path: str, auth: bool = False, timeout: float = 180, show_e
         except ValueError:
             detail = r.text
         st.session_state["last_error_status"] = r.status_code
-        msg = f"{r.status_code} Â· {detail}"
+        msg = f"{r.status_code} · {detail}"
         st.session_state["last_error"] = msg
         if show_error:
             st.error(msg)
@@ -119,7 +119,7 @@ def graph_dot(g: dict) -> str:
 
 def show_steps(steps: list[dict]) -> None:
     for i, s in enumerate(steps or [], 1):
-        with st.expander(f"ðŸ”§ Step {i}: `{s.get('tool')}`"):
+        with st.expander(f"🔧 Step {i}: `{s.get('tool')}`"):
             st.code(json.dumps(s.get("args", {}), indent=2), language="json")
             if s.get("observation"):
                 st.caption("Observation")
@@ -128,12 +128,12 @@ def show_steps(steps: list[dict]) -> None:
 
 # ------------------------------------------------------------------------ pages
 def page_overview():
-    st.markdown(f"""<div class="hero"><h1>ðŸ›’ E-commerce AI Playground</h1>
-      <p>One real marketplace dataset (8 tables) â†’ nine AI-engineering capabilities, served by FastAPI and
+    st.markdown(f"""<div class="hero"><h1>🛒 E-commerce AI Playground</h1>
+      <p>One real marketplace dataset (8 tables) → nine AI-engineering capabilities, served by FastAPI and
       explorable here. Every button below calls a live API endpoint.</p>
-      {''.join(f'<span class="pill">{p}</span>' for p in ["Python Â· Pandas Â· NumPy", "FastAPI Â· Pydantic Â· JWT",
-        "scikit-learn Â· PyTorch", "Gemini Â· OpenRouter", "LangChain RAG Â· Chroma Â· FAISS", "Agents Â· Tool calling",
-        "LangGraph Â· HITL", "MCP server + client", "LoRA Â· QLoRA Â· PEFT"])}</div>""", unsafe_allow_html=True)
+      {''.join(f'<span class="pill">{p}</span>' for p in ["Python · Pandas · NumPy", "FastAPI · Pydantic · JWT",
+        "scikit-learn · PyTorch", "Gemini · OpenRouter", "LangChain RAG · Chroma · FAISS", "Agents · Tool calling",
+        "LangGraph · HITL", "MCP server + client", "LoRA · QLoRA · PEFT"])}</div>""", unsafe_allow_html=True)
     st.write("")
     health = cached("/health") or {}
     k = cached("/data/kpis") or {}
@@ -141,8 +141,8 @@ def page_overview():
     for c, (label, key, fmt) in zip(cols, [("Orders", "orders", "{:,.0f}"), ("Customers", "customers", "{:,.0f}"),
                                             ("GMV", "gmv", "R$ {:,.0f}"), ("Avg order", "avg_order_value", "R$ {:,.2f}"),
                                             ("Delivery days", "avg_delivery_days", "{:.1f}"), ("Late %", "late_pct", "{:.1f}%"),
-                                            ("Review score", "avg_review_score", "{:.2f} â˜…")]):
-        c.metric(label, fmt.format(k[key]) if k.get(key) is not None else "â€”")
+                                            ("Review score", "avg_review_score", "{:.2f} ★")]):
+        c.metric(label, fmt.format(k[key]) if k.get(key) is not None else "—")
 
     st.subheader("Architecture")
     with st.container():
@@ -151,13 +151,13 @@ def page_overview():
           ml [label="ML models\\nsklearn + PyTorch"]; vec [label="Vector DB\\nChroma | FAISS"]; llm [label="LLM API\\nGemini | OpenRouter", fillcolor="#dcfce7"];
           tools [label="Tool layer\\n(SQL, RAG, ML)"]; agent [label="Agents\\nLangChain"]; lg [label="LangGraph\\nmulti-agent + HITL"];
           mcp [label="MCP server", fillcolor="#fce7f3"]; ft [label="LoRA / QLoRA\\nfine-tuned models"];
-          api [label="FastAPI\\nJWT Â· middleware Â· async", fillcolor="#e0f2fe"]; ui [label="Streamlit\\nplayground", fillcolor="#e0f2fe"];
+          api [label="FastAPI\\nJWT · middleware · async", fillcolor="#e0f2fe"]; ui [label="Streamlit\\nplayground", fillcolor="#e0f2fe"];
           ext [label="Claude Desktop /\\nany MCP client", fillcolor="#fce7f3"];
           raw -> duck -> ml; duck -> vec; ml -> tools; vec -> tools; duck -> tools; tools -> agent; tools -> lg; tools -> mcp;
           llm -> agent; llm -> lg; llm -> vec [style=dashed, label="embeddings"]; duck -> ft; mcp -> ext;
           agent -> api; lg -> api; ml -> api; ft -> api; mcp -> api; api -> ui; }""", width="stretch")
     with st.container():
-        st.subheader("Skills â†’ where to look")
+        st.subheader("Skills → where to look")
         st.dataframe(pd.DataFrame([
             ["Python, OOP, async", "src/ecomai/data/loader.py", "/data/profile"],
             ["FastAPI, auth, CRUD", "src/ecomai/api/", "/prompts"],
@@ -169,12 +169,12 @@ def page_overview():
             ["MCP", "src/ecomai/mcp_server/", "/mcp/inspect"],
             ["Fine-tuning", "src/ecomai/finetune/", "/finetune/results"],
         ], columns=["Skill", "Code", "Endpoint"]), hide_index=True, width="stretch")
-        st.caption(f"API: [{API}/docs]({API}/docs) Â· LLM configured: **{health.get('llm_configured')}** "
-                   f"({health.get('llm_model')}) Â· Code: [{GITHUB}]({GITHUB})")
+        st.caption(f"API: [{API}/docs]({API}/docs) · LLM configured: **{health.get('llm_configured')}** "
+                   f"({health.get('llm_model')}) · Code: [{GITHUB}]({GITHUB})")
 
 
 def page_data():
-    st.header("ðŸ Data engineering with Python, Pandas & DuckDB")
+    st.header("🐍 Data engineering with Python, Pandas & DuckDB")
     st.caption("`DataRepository` auto-discovers the files, validates the schema, and loads tables concurrently with asyncio.")
     prof = cached("/data/profile")
     if prof:
@@ -204,7 +204,7 @@ def page_data():
             st.altair_chart(alt.Chart(df).mark_bar().encode(
                 x="score:O", y=alt.Y("share:Q", axis=alt.Axis(format="%")), color="delivery:N", xOffset="delivery:N"),
                 width="stretch")
-            st.info("Late orders concentrate in 1â€“2â˜… reviews: this is the signal the ML and agent modules exploit.")
+            st.info("Late orders concentrate in 1–2★ reviews: this is the signal the ML and agent modules exploit.")
 
     st.subheader("SQL console (read-only guardrail, JWT-protected)")
     sql = st.text_area("DuckDB SQL", "SELECT customer_segment, COUNT(*) AS orders,\n       ROUND(AVG(net_item_value),2) AS avg_value,\n"
@@ -216,24 +216,24 @@ def page_data():
 
 
 def page_backend():
-    st.header("âš™ï¸ Backend: FastAPI")
-    st.markdown(f"Open the interactive docs: **[{API}/docs]({API}/docs)** (OAuth2 â†’ `{USER}` / `{PASSWORD}`)")
+    st.header("⚙️ Backend: FastAPI")
+    st.markdown(f"Open the interactive docs: **[{API}/docs]({API}/docs)** (OAuth2 → `{USER}` / `{PASSWORD}`)")
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**What's implemented**\n- Routers per domain, Pydantic v2 schemas\n- JWT auth (OAuth2 password flow), "
                     "PBKDF2 hashing\n- Middleware: request-ID, timing, sliding-window rate limiter on LLM routes\n"
                     "- Async endpoints (`asyncio.to_thread`, `gather`), SSE streaming\n- Background tasks (model training)\n"
-                    "- Central exception â†’ HTTP mapping")
+                    "- Central exception → HTTP mapping")
         if st.button("Ping /health"):
             st.json(api("GET", "/health"))
             st.caption("Response headers from middleware")
             h = st.session_state.get("last_headers", {})
             st.json({k: v for k, v in h.items() if k.lower().startswith("x-")})
     with c2:
-        st.markdown("**CRUD Â· Prompt library** (JSON-file repository with an async lock)")
+        st.markdown("**CRUD · Prompt library** (JSON-file repository with an async lock)")
         prompts = api("GET", "/prompts") or []
         for p in prompts:
-            with st.expander(f"ðŸ“ {p['name']}  Â·  `{p['id']}`"):
+            with st.expander(f"📝 {p['name']}  ·  `{p['id']}`"):
                 new_tpl = st.text_area("template", p["template"], key=f"t{p['id']}")
                 a, b = st.columns(2)
                 if a.button("Update", key=f"u{p['id']}"):
@@ -251,19 +251,19 @@ def page_backend():
 
 
 def page_ml():
-    st.header("ðŸ“ˆ Machine learning & neural networks")
+    st.header("📈 Machine learning & neural networks")
     m = api("GET", "/ml/metrics") or {}
-    if st.button("ðŸš€ Train / retrain all models (background task)"):
+    if st.button("🚀 Train / retrain all models (background task)"):
         api("POST", "/ml/train", auth=True, json={})
-        st.info("Training started â€” refresh in ~30 s. Status: /ml/status")
+        st.info("Training started — refresh in ~30 s. Status: /ml/status")
     if not any(m.values()):
-        st.warning("No trained models yet â€” click train.")
+        st.warning("No trained models yet — click train.")
         return
     t1, t2, t3, t4, t5 = st.tabs(["Delivery-time regression", "Bad-review classification", "PyTorch MLP",
                                   "Customer segments", "Statistics & linear algebra"])
     with t1:
         d = m["delivery"]
-        st.markdown(f"Best: **{d['best_model']}** Â· CV MAE {d['cv_mae_mean']} Â± {d['cv_mae_std']} days "
+        st.markdown(f"Best: **{d['best_model']}** · CV MAE {d['cv_mae_mean']} ± {d['cv_mae_std']} days "
                     f"(baseline MAE {d['baseline_mae']})")
         st.dataframe(pd.DataFrame(d["leaderboard"]).T, width="stretch")
         fi = pd.DataFrame(d["feature_importance"].items(), columns=["feature", "importance"])
@@ -279,7 +279,7 @@ def page_ml():
             st.metric("Predicted delivery", f"{p['predictions'][0]} days")
     with t2:
         r = m["review"]
-        st.markdown(f"Imbalanced target (positive rate {r['positive_rate']:.1%}) â†’ class weights; best **{r['best_model']}**")
+        st.markdown(f"Imbalanced target (positive rate {r['positive_rate']:.1%}) → class weights; best **{r['best_model']}**")
         lb = pd.DataFrame(r["leaderboard"]).T.drop(columns="confusion_matrix")
         st.dataframe(lb, width="stretch")
         cm = r["leaderboard"][r["best_model"]]["confusion_matrix"]
@@ -298,7 +298,7 @@ def page_ml():
         nn = m.get("neural_review")
         if nn:
             st.code(nn["architecture"])
-            st.markdown(f"{nn['n_parameters']:,} parameters Â· early-stopped after {nn['epochs_run']} epochs Â· "
+            st.markdown(f"{nn['n_parameters']:,} parameters · early-stopped after {nn['epochs_run']} epochs · "
                         f"ROC-AUC **{nn['test_metrics']['roc_auc']}**")
             h = pd.DataFrame(nn["history"]).melt("epoch", var_name="split", value_name="loss")
             st.altair_chart(alt.Chart(h).mark_line(point=True).encode(x="epoch:Q", y="loss:Q", color="split:N"),
@@ -306,7 +306,7 @@ def page_ml():
     with t4:
         s = m.get("segments")
         if s:
-            st.markdown(f"K-Means on log-RFM, k chosen by silhouette â†’ **k = {s['best_k']}**")
+            st.markdown(f"K-Means on log-RFM, k chosen by silhouette → **k = {s['best_k']}**")
             sil = pd.DataFrame(s["silhouette_by_k"].items(), columns=["k", "silhouette"])
             c1, c2 = st.columns([1, 1.4])
             c1.altair_chart(alt.Chart(sil).mark_line(point=True).encode(x="k:O", y="silhouette:Q"), width="stretch")
@@ -316,11 +316,11 @@ def page_ml():
         if stats:
             t = stats["review_score_late_vs_on_time"]
             c1, c2, c3 = st.columns(3)
-            c1.metric("Avg score Â· late", f"{t['late_mean']:.2f}")
-            c2.metric("Avg score Â· on time", f"{t['on_time_mean']:.2f}")
+            c1.metric("Avg score · late", f"{t['late_mean']:.2f}")
+            c2.metric("Avg score · on time", f"{t['on_time_mean']:.2f}")
             c3.metric("Welch t-test p-value", f"{t['p_value']:.1e}", f"Cohen's d {t['cohens_d']:.2f}")
-            st.markdown(f"Hand-written Welch t-test matches SciPy: **{t['matches_scipy']}** Â· OLS via normal equation "
-                        f"matches sklearn: **{stats['ols_delivery_days']['matches_sklearn']}** Â· PCA via SVD matches sklearn: "
+            st.markdown(f"Hand-written Welch t-test matches SciPy: **{t['matches_scipy']}** · OLS via normal equation "
+                        f"matches sklearn: **{stats['ols_delivery_days']['matches_sklearn']}** · PCA via SVD matches sklearn: "
                         f"**{stats['pca']['matches_sklearn']}**")
             corr = pd.DataFrame(stats["pearson_correlation"]).reset_index().melt("index")
             st.altair_chart(alt.Chart(corr).mark_rect().encode(x="index:N", y="variable:N",
@@ -329,7 +329,7 @@ def page_ml():
 
 
 def page_llm():
-    st.header("ðŸ§  LLM fundamentals")
+    st.header("🧠 LLM fundamentals")
     t = st.tabs(["Playground", "Prompt lab", "Tokenization", "Attention", "Sampling", "Context window", "Embeddings"])
     with t[0]:
         c1, c2 = st.columns([2, 1])
@@ -348,7 +348,7 @@ def page_llm():
                         with httpx.stream("POST", f"{API}/llm/stream", json=body, timeout=120,
                                           headers=visitor_headers() | {"Authorization": f"Bearer {_token()}"}) as r:
                             if r.status_code >= 400:
-                                yield f"âš ï¸ {r.read().decode()}"
+                                yield f"⚠️ {r.read().decode()}"
                                 return
                             for line in r.iter_lines():
                                 if line.startswith("data: ") and line != "data: [DONE]":
@@ -373,14 +373,14 @@ def page_llm():
         res = api("POST", "/llm/tokenize", json={"text": text})
         if res:
             palette = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fbcfe8", "#ddd6fe", "#fed7aa"]
-            st.markdown("".join(f'<span class="tok" style="background:{palette[i % 6]}">{tk.replace("</w>", "â£")}</span>'
+            st.markdown("".join(f'<span class="tok" style="background:{palette[i % 6]}">{tk.replace("</w>", "␣")}</span>'
                                 for i, tk in enumerate(res["bpe_tokens"])), unsafe_allow_html=True)
             c = st.columns(4)
             c[0].metric("Characters", res["chars"])
             c[1].metric("Words", res["words"])
             c[2].metric("BPE tokens (from scratch)", res["bpe_count"])
-            c[3].metric("Gemini tokens (Gemini only)", res.get("gemini_token_count", "â€”"))
-            st.caption(f"BPE tokenizer trained from scratch on the review corpus Â· vocab {res['bpe_vocab_size']}")
+            c[3].metric("Gemini tokens (Gemini only)", res.get("gemini_token_count", "—"))
+            st.caption(f"BPE tokenizer trained from scratch on the review corpus · vocab {res['bpe_vocab_size']}")
     with t[3]:
         txt = st.text_input("Sentence", "the seller shipped my order late again")
         h = st.select_slider("Heads", [1, 2, 4, 8], 4)
@@ -394,7 +394,7 @@ def page_llm():
             st.altair_chart(alt.Chart(df).mark_rect().encode(x=alt.X("key:N", sort=toks), y=alt.Y("query:N", sort=toks),
                             color=alt.Color("weight:Q", scale=alt.Scale(scheme="blues")), tooltip=["weight"]),
                             width="stretch")
-            st.caption("softmax(QKáµ€/âˆšdâ‚–)V with sinusoidal positions, implemented in NumPy (random weights).")
+            st.caption("softmax(QKᵀ/√dₖ)V with sinusoidal positions, implemented in NumPy (random weights).")
     with t[4]:
         c1, c2, c3 = st.columns(3)
         temp = c1.slider("Temperature", 0.05, 3.0, 1.0, 0.05)
@@ -414,7 +414,7 @@ def page_llm():
         res = api("GET", f"/llm/context-window?window={window}&doc_tokens={doc}&n_docs={n}")
         if res:
             st.progress(min(res["docs_that_fit"] / res["docs_total"], 1.0),
-                        text=f"{res['docs_that_fit']:,} of {res['docs_total']:,} reviews fit â†’ this is why we need RAG")
+                        text=f"{res['docs_that_fit']:,} of {res['docs_total']:,} reviews fit → this is why we need RAG")
     with t[6]:
         texts = st.text_area("One text per line", "package arrived late\ndelivery was delayed\nexcellent quality product\n"
                              "the item broke after two days").splitlines()
@@ -426,18 +426,18 @@ def page_llm():
                 st.altair_chart(alt.Chart(df).mark_rect().encode(x="variable:N", y="index:N", color="value:Q", tooltip=["value"])
                                 + alt.Chart(df).mark_text().encode(x="variable:N", y="index:N", text=alt.Text("value:Q", format=".2f")),
                                 width="stretch")
-                st.caption(f"{res['dimensions']}-dimensional vectors Â· cosine similarity")
+                st.caption(f"{res['dimensions']}-dimensional vectors · cosine similarity")
 
 
 def page_rag():
-    st.header("ðŸ“š Retrieval-Augmented Generation")
+    st.header("📚 Retrieval-Augmented Generation")
     store = st.radio("Vector store", ["chroma", "faiss"], horizontal=True)
     c1, c2 = st.columns([1, 3])
     if c1.button("Build / load index"):
-        with st.spinner("Embedding documentsâ€¦"):
+        with st.spinner("Embedding documents…"):
             st.json(api("POST", "/rag/index", auth=True, json={"store": store}, timeout=900))
     if c2.button("Rebuild from scratch"):
-        with st.spinner("Re-embedding all documentsâ€¦"):
+        with st.spinner("Re-embedding all documents…"):
             st.json(api("POST", "/rag/index", auth=True, json={"store": store, "rebuild": True}, timeout=1800))
     q = st.text_input("Question", "What can a customer do if the order arrives more than 10 days late?")
     a, b, c = st.columns(3)
@@ -451,8 +451,8 @@ def page_rag():
             res = api("POST", "/rag/ask", auth=True, json=body)
             if res:
                 st.markdown(res["answer"])
-                st.caption(("âš¡ Instant: saved answer Â· " if res.get("cached") else "")
-                           + f"retrieval {res['retrieval_ms']} ms Â· total {res['total_ms']} ms Â· {res['store']}")
+                st.caption(("⚡ Instant: saved answer · " if res.get("cached") else "")
+                           + f"retrieval {res['retrieval_ms']} ms · total {res['total_ms']} ms · {res['store']}")
                 st.dataframe(pd.DataFrame(res["sources"]), hide_index=True, width="stretch")
     with t2:
         if st.button("Search"):
@@ -460,7 +460,7 @@ def page_rag():
     with t4:
         judge = st.toggle("Also run LLM-as-judge (uses ~10 AI calls)")
         if st.button("Evaluate Chroma vs FAISS"):
-            with st.spinner("Running evaluationâ€¦"):
+            with st.spinner("Running evaluation…"):
                 res = api("POST", "/rag/evaluate", auth=True, json={"with_llm_judge": judge}, timeout=1800)
             if res:
                 st.dataframe(pd.DataFrame(res["retrieval"]), hide_index=True, width="stretch")
@@ -500,7 +500,7 @@ def space_figure(sp: dict, height: int = 380):
         fig.add_trace(go.Scatter3d(
             x=g["x"], y=g["y"], z=g["z"], mode="markers", name=str(doc_type),
             marker=dict(size=2.2, color=TYPE_COLORS.get(str(doc_type), "#94a3b8"), opacity=0.45),
-            text=[f"<b>{doc_type}</b> Â· similarity {c:.2f}<br>{lbl[:100]}"
+            text=[f"<b>{doc_type}</b> · similarity {c:.2f}<br>{lbl[:100]}"
                   for c, lbl in zip(g["cosine"], g["label"])],
             hovertemplate="%{text}<extra></extra>"))
 
@@ -517,7 +517,7 @@ def space_figure(sp: dict, height: int = 380):
         text=[str(int(r)) for r in hits["rank"]], textposition="top center",
         marker=dict(size=6, color=[TYPE_COLORS.get(t, "#94a3b8") for t in hits["type"]],
                     line=dict(color="#dc2626", width=2)),
-        customdata=[f"<b>#{int(r)} {t}</b> Â· similarity {c:.2f}<br>{lbl[:130]}"
+        customdata=[f"<b>#{int(r)} {t}</b> · similarity {c:.2f}<br>{lbl[:130]}"
                     for r, t, c, lbl in zip(hits["rank"], hits["type"], hits["cosine"], hits["label"])],
         hovertemplate="%{customdata}<extra></extra>"))
 
@@ -534,12 +534,12 @@ def space_figure(sp: dict, height: int = 380):
 
 def space_panel(sp: dict, key: str) -> None:
     """Compact 3-D view shown beside an answer in Marketplace AI."""
-    st.markdown("**ðŸ§­ Where your question sits**")
+    st.markdown("**🧭 Where your question sits**")
     st.plotly_chart(space_figure(sp), width="stretch", key=key)
-    st.caption("ðŸ”´ your question Â· ðŸŸ£ policy Â· ðŸ”µ product Â· ðŸŸ  seller Â· ðŸŸ¢ review  \n"
+    st.caption("🔴 your question · 🟣 policy · 🔵 product · 🟠 seller · 🟢 review  \n"
                f"Your question became a {sp['dimensions']}-number vector; red lines join it to the "
                f"{len(sp['hits'])} most similar documents. Drag to rotate, hover for details.  \n"
-               "_The answer itself comes from the tools listed under â€œHow I answered thisâ€ "
+               "_The answer itself comes from the tools listed under “How I answered this” "
                "(SQL, document search or ML models)._")
     with st.expander("Nearest documents & the vector"):
         st.dataframe(pd.DataFrame(sp["hits"])[["rank", "type", "score", "text"]]
@@ -555,16 +555,16 @@ def ask_agent(question: str, thread_id: str, path: str = "/agents/ask") -> tuple
     res = api("POST", path, auth=True, show_error=False, json={"question": question, "thread_id": thread_id})
     if not res:
         status, err = st.session_state.get("last_error_status"), st.session_state.get("last_error") or ""
-        if status in (429, 503) and " Â· " in err:  # usage limits: show the message itself, kindly
-            return f"â³ {err.split(' Â· ', 1)[1]}", []
-        return f"âš ï¸ **Could not get an answer.**\n\n`{err}`", []
+        if status in (429, 503) and " · " in err:  # usage limits: show the message itself, kindly
+            return f"⏳ {err.split(' · ', 1)[1]}", []
+        return f"⚠️ **Could not get an answer.**\n\n`{err}`", []
     if res.get("match") == "similar":
-        badge = (f"âš¡ Saved answer to a similar question: â€œ{res['matched_question']}â€ "
+        badge = (f"⚡ Saved answer to a similar question: “{res['matched_question']}” "
                  f"(similarity {res['similarity']:.2f}), no tokens used")
     elif res.get("cached"):
-        badge = "âš¡ Instant: saved answer, no tokens used"
+        badge = "⚡ Instant: saved answer, no tokens used"
     else:
-        badge = f"â± {res['latency_s']} s"
+        badge = f"⏱ {res['latency_s']} s"
     return res["answer"] + f"\n\n_{badge}_", res.get("steps", [])
 
 
@@ -576,23 +576,23 @@ EXAMPLE_QUESTIONS = [
 
 
 def page_agents():
-    st.header("ðŸ¤– AI agents with tool calling")
+    st.header("🤖 AI agents with tool calling")
     st.caption("Developer view: pick the implementation and inspect every tool call. "
-               "Visitors can use the simpler ðŸ›’ Marketplace AI page.")
+               "Visitors can use the simpler 🛒 Marketplace AI page.")
     mode = st.radio("Implementation", ["LangChain create_agent (with memory)", "From scratch: raw tool-calling loop (Gemini or OpenAI format)"],
                     horizontal=True)
-    st.caption("Tools: get_database_schema Â· run_sql_query Â· get_business_kpis Â· lookup_order Â· search_knowledge_base Â· "
-               "predict_delivery_days Â· predict_bad_review_risk")
+    st.caption("Tools: get_database_schema · run_sql_query · get_business_kpis · lookup_order · search_knowledge_base · "
+               "predict_delivery_days · predict_bad_review_risk")
     st.session_state.setdefault("agent_thread", uuid.uuid4().hex[:8])
     st.session_state.setdefault("agent_chat", [])
-    if st.button("ðŸ†• New conversation"):
+    if st.button("🆕 New conversation"):
         st.session_state.agent_thread, st.session_state.agent_chat = uuid.uuid4().hex[:8], []
         st.rerun()
     for role, content, steps in st.session_state.agent_chat:
         with st.chat_message(role):
             st.markdown(content)
             show_steps(steps)
-    q = st.chat_input("Ask the ops agentâ€¦")
+    q = st.chat_input("Ask the ops agent…")
     st.caption("Or try an example:")
     for i, ex in enumerate(EXAMPLE_QUESTIONS):
         if st.button(ex, key=f"agent_example_{i}"):
@@ -600,18 +600,18 @@ def page_agents():
     if q:
         st.session_state.agent_chat.append(("user", q, []))
         path = "/agents/ask" if mode.startswith("LangChain") else "/agents/function-calling"
-        with st.spinner("Agent reasoningâ€¦"):
+        with st.spinner("Agent reasoning…"):
             answer, steps = ask_agent(q, st.session_state.agent_thread, path)
         st.session_state.agent_chat.append(("assistant", answer, steps))
         st.rerun()
 
 
 def page_chat():
-    st.header("ðŸ›’ Marketplace AI")
+    st.header("🛒 Marketplace AI")
     st.markdown("Ask anything about this marketplace: **orders, deliveries, reviews, sellers, products and store "
                 "policies**. The assistant looks up the real data (SQL, document search and ML models) before "
                 "answering, and shows how it got there.")
-    show_space = st.toggle("ðŸ§­ Show the vector space beside each answer", True,
+    show_space = st.toggle("🧭 Show the vector space beside each answer", True,
                            help="A 3-D map of where your question lands among the documents. Uses no AI tokens.")
     st.session_state.setdefault("chat_thread", uuid.uuid4().hex[:8])
     st.session_state.setdefault("chat_history", [])
@@ -627,7 +627,7 @@ def page_chat():
 
     if not st.session_state.chat_history:
         with st.chat_message("assistant"):
-            st.markdown("Hi! ðŸ‘‹ I'm the marketplace assistant. Pick a question below or type your own.")
+            st.markdown("Hi! 👋 I'm the marketplace assistant. Pick a question below or type your own.")
     for i, m in enumerate(st.session_state.chat_history):
         with st.chat_message(m["role"]):
             if m["role"] == "user":
@@ -639,7 +639,7 @@ def page_chat():
                 st.markdown(m["content"])
                 if m.get("steps"):
                     n = len(m["steps"])
-                    with st.expander(f"ðŸ” How I answered this ({n} step{'s' if n != 1 else ''})"):
+                    with st.expander(f"🔍 How I answered this ({n} step{'s' if n != 1 else ''})"):
                         for j, step in enumerate(m["steps"], 1):
                             st.markdown(f"**{j}. `{step.get('tool')}`**")
                             st.code(json.dumps(step.get("args", {}), indent=2), language="json")
@@ -647,19 +647,19 @@ def page_chat():
                 with right:
                     space_panel(sp, key=f"chat_space_{i}")
 
-    q = st.chat_input("Type your questionâ€¦", max_chars=500)
+    q = st.chat_input("Type your question…", max_chars=500)
     st.caption("Suggested questions (answered instantly)")
-    labels = ["ðŸ“ Late deliveries by state", "â­ Worst-rated product category", "ðŸšš Delivery time for 2,000 km / 5 kg"]
+    labels = ["📍 Late deliveries by state", "⭐ Worst-rated product category", "🚚 Delivery time for 2,000 km / 5 kg"]
     for i, (col, label, ex) in enumerate(zip(st.columns(len(labels)), labels, EXAMPLE_QUESTIONS)):
         if col.button(label, key=f"chat_example_{i}", help=ex, width="stretch"):
             q = ex
-    if st.session_state.chat_history and st.button("ðŸ—‘ï¸ Clear chat"):
+    if st.session_state.chat_history and st.button("🗑️ Clear chat"):
         st.session_state.chat_thread, st.session_state.chat_history = uuid.uuid4().hex[:8], []
         st.rerun()
 
     if q:
         st.session_state.chat_history.append({"role": "user", "content": q})
-        with st.spinner("Looking it upâ€¦"):
+        with st.spinner("Looking it up…"):
             answer, steps = ask_agent(q, st.session_state.chat_thread)
             # embeddings run locally: the 3-D view costs no tokens; skip quietly if the index isn't built
             space = api("POST", "/rag/space", show_error=False, timeout=120,
@@ -669,7 +669,7 @@ def page_chat():
 
 
 def page_graph():
-    st.header("ðŸ•¸ï¸ LangGraph multi-agent workflow")
+    st.header("🕸️ LangGraph multi-agent workflow")
     g = api("GET", "/graph/mermaid")
     left, right = st.columns([1, 1.2])
     with left:
@@ -678,8 +678,8 @@ def page_graph():
             with st.expander("Mermaid source"):
                 st.code(g["mermaid"], language="text")
     with right:
-        st.markdown("Supervisor routes to specialist agents Â· SQL agent self-repairs on errors Â· refunds > R$500 "
-                    "**pause for human approval** (`interrupt`) Â· state is checkpointed in SQLite.")
+        st.markdown("Supervisor routes to specialist agents · SQL agent self-repairs on errors · refunds > R$500 "
+                    "**pause for human approval** (`interrupt`) · state is checkpointed in SQLite.")
         st.session_state.setdefault("graph_thread", uuid.uuid4().hex[:8])
         examples = ["What is the average delivery time by customer segment?",
                     "What do customers say about damaged items, and what does the returns policy allow?",
@@ -694,20 +694,20 @@ def page_graph():
         if res:
             st.markdown("**Trace**")
             for step in res.get("trace", []):
-                st.markdown(f"â†’ `{step}`")
+                st.markdown(f"→ `{step}`")
             if res["status"] == "awaiting_approval":
                 itr = res["interrupt"]
-                st.warning(f"â¸ Human approval required: {itr['question']}")
+                st.warning(f"⏸ Human approval required: {itr['question']}")
                 st.json(itr["refund"])
                 note = st.text_input("Reviewer note", "Checked photos, approved.")
                 a, b = st.columns(2)
                 for col, ok in ((a, True), (b, False)):
-                    if col.button("âœ… Approve" if ok else "âŒ Reject"):
+                    if col.button("✅ Approve" if ok else "❌ Reject"):
                         st.session_state.graph_res = api("POST", "/graph/resume", auth=True,
                                                          json={"thread_id": res["thread_id"], "approved": ok, "note": note})
                         st.rerun()
             else:
-                st.success("Completed Â· âš¡ instant saved answer" if res.get("cached") else "Completed")
+                st.success("Completed · ⚡ instant saved answer" if res.get("cached") else "Completed")
                 st.markdown(res.get("answer") or "")
                 if res.get("sql"):
                     st.code(res["sql"], language="sql")
@@ -716,7 +716,7 @@ def page_graph():
 
 
 def page_mcp():
-    st.header("ðŸ”Œ Model Context Protocol")
+    st.header("🔌 Model Context Protocol")
     st.markdown("The same business tools are exposed through an **MCP server** (`MCPServer`, stdio + streamable HTTP). "
                 "The API below acts as an **MCP client**, spawning the server as a subprocess and talking JSON-RPC.")
     info = cached("/mcp/inspect")
@@ -747,16 +747,16 @@ def page_mcp():
 
 
 def page_finetune():
-    st.header("ðŸŽ¯ Fine-tuning with LoRA / QLoRA (PEFT)")
+    st.header("🎯 Fine-tuning with LoRA / QLoRA (PEFT)")
     st.markdown("Two experiments on the reviews: **(1)** transfer learning a pre-trained encoder for sentiment "
                 "classification, **(2)** supervised instruction-tuning of a small causal LM (Qwen2.5-0.5B), optionally "
-                "**distilling Gemini** as a teacher. Only ~0.1â€“2 % of weights are trained.")
+                "**distilling Gemini** as a teacher. Only ~0.1–2 % of weights are trained.")
     res = api("GET", "/finetune/results") or {}
     if not res:
         st.info("No runs yet. Try: `python -m ecomai.finetune.lora_classifier --smoke`")
     for name, r in res.items():
         with st.container(border=True):
-            st.markdown(f"### {name} Â· {r['base_model']} Â· {r['method']}")
+            st.markdown(f"### {name} · {r['base_model']} · {r['method']}")
             c = st.columns(4)
             c[0].metric("Trainable params", f"{r['trainable_params']:,}", f"{r['trainable_pct']}% of {r['total_params']:,}")
             c[1].metric("Train time", f"{r['train_seconds']} s")
@@ -780,18 +780,18 @@ python -m ecomai.finetune.sft_generator --base Qwen/Qwen2.5-0.5B-Instruct --teac
 
 
 NAVIGATION = {
-    "": [st.Page(page_chat, title="Marketplace AI", icon="ðŸ›’", url_path="chat")],
-    "ðŸ  Overview": [
-        st.Page(page_overview, title="Project overview", icon="ðŸ ", url_path="overview", default=True),
-        st.Page(page_data, title="Data & Python", icon="ðŸ", url_path="data"),
-        st.Page(page_backend, title="FastAPI backend", icon="âš™ï¸", url_path="backend"),
-        st.Page(page_ml, title="ML & PyTorch", icon="ðŸ“ˆ", url_path="ml"),
-        st.Page(page_llm, title="LLM fundamentals", icon="ðŸ§ ", url_path="llm"),
-        st.Page(page_rag, title="RAG", icon="ðŸ“š", url_path="rag"),
-        st.Page(page_agents, title="Agents", icon="ðŸ¤–", url_path="agents"),
-        st.Page(page_graph, title="LangGraph", icon="ðŸ•¸ï¸", url_path="langgraph"),
-        st.Page(page_mcp, title="MCP", icon="ðŸ”Œ", url_path="mcp"),
-        st.Page(page_finetune, title="Fine-tuning", icon="ðŸŽ¯", url_path="finetune"),
+    "": [st.Page(page_chat, title="Marketplace AI", icon="🛒", url_path="chat")],
+    "🏠 Overview": [
+        st.Page(page_overview, title="Project overview", icon="🏠", url_path="overview", default=True),
+        st.Page(page_data, title="Data & Python", icon="🐍", url_path="data"),
+        st.Page(page_backend, title="FastAPI backend", icon="⚙️", url_path="backend"),
+        st.Page(page_ml, title="ML & PyTorch", icon="📈", url_path="ml"),
+        st.Page(page_llm, title="LLM fundamentals", icon="🧠", url_path="llm"),
+        st.Page(page_rag, title="RAG", icon="📚", url_path="rag"),
+        st.Page(page_agents, title="Agents", icon="🤖", url_path="agents"),
+        st.Page(page_graph, title="LangGraph", icon="🕸️", url_path="langgraph"),
+        st.Page(page_mcp, title="MCP", icon="🔌", url_path="mcp"),
+        st.Page(page_finetune, title="Fine-tuning", icon="🎯", url_path="finetune"),
     ],
 }
 
@@ -799,8 +799,8 @@ page = st.navigation(NAVIGATION, expanded=True)
 with st.sidebar:
     if os.getenv("PUBLIC_MODE", "false").lower() != "true":  # don't show internal addresses to visitors
         st.caption(f"Backend: `{API}`")
-    st.caption("Built by **Ajith Raju** Â· AI Engineer  \n"
-           "[GitHub](https://github.com/Ajith-Suraparaju) Â· "
-           "[LinkedIn](https://www.linkedin.com/in/rajus75/) Â· "
+    st.caption("Built by **Ajith Raju** · AI Engineer  \n"
+           "[GitHub](https://github.com/Ajith-Suraparaju) · "
+           "[LinkedIn](https://www.linkedin.com/in/rajus75/) · "
            "[Source code](https://github.com/Ajith-Suraparaju/ai-ecommerce)")
 page.run()

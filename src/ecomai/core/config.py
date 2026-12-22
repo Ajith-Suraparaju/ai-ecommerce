@@ -1,4 +1,4 @@
-﻿"""Centralised, type-safe settings (Pydantic Settings).
+"""Centralised, type-safe settings (Pydantic Settings).
 
 Every value can be overridden with an environment variable or a `.env` file,
 e.g. ``DATA_RAW_DIR="C:/AI Project/Data/Raw"``.

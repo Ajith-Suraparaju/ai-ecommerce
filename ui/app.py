@@ -756,7 +756,8 @@ def page_finetune():
         st.info("No runs yet. Try: `python -m ecomai.finetune.lora_classifier --smoke`")
     for name, r in res.items():
         with st.container(border=True):
-            st.markdown(f"### {name} · {r['base_model']} · {r['method']}")
+            title = r["base_model"] if name in r["base_model"] else f"{name} · {r['base_model']}"
+            st.markdown(f"### {title} · {r['method']}")
             d = r.get("data") or {}
             if d.get("dropped"):
                 st.caption("Trained on distinct review texts only (no sentence in both train and test). Left out: "

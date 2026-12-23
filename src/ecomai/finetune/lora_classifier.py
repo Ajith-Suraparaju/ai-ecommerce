@@ -24,7 +24,7 @@ from sklearn.metrics import accuracy_score, classification_report, confusion_mat
 from torch.utils.data import Dataset
 
 from ecomai.core.config import get_settings
-from ecomai.finetune.dataset import LABELS, classification_splits
+from ecomai.finetune.dataset import classification_splits
 
 
 class TextDataset(Dataset):
@@ -55,21 +55,21 @@ def local_tokenizer(texts: list[str], vocab_size: int = 2000):
                                    cls_token="[CLS]", sep_token="[SEP]", mask_token="[MASK]")
 
 
-def load_backbone(base: str, smoke: bool, qlora: bool, texts: list[str]):
+def load_backbone(base: str, smoke: bool, qlora: bool, texts: list[str], labels: list[str]):
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    id2label = dict(enumerate(LABELS))
+    id2label = dict(enumerate(labels))
     label2id = {v: k for k, v in id2label.items()}
     if smoke:
         from transformers import DistilBertConfig, DistilBertForSequenceClassification
 
         tok = local_tokenizer(texts)
         cfg = DistilBertConfig(vocab_size=tok.vocab_size, dim=64, n_layers=2, n_heads=2, hidden_dim=128,
-                               num_labels=len(LABELS), id2label=id2label, label2id=label2id,
+                               num_labels=len(labels), id2label=id2label, label2id=label2id,
                                pad_token_id=tok.pad_token_id)
         return tok, DistilBertForSequenceClassification(cfg)
     tok = AutoTokenizer.from_pretrained(base)
-    kwargs = dict(num_labels=len(LABELS), id2label=id2label, label2id=label2id)
+    kwargs = dict(num_labels=len(labels), id2label=id2label, label2id=label2id)
     if qlora:
         from transformers import BitsAndBytesConfig
 
@@ -86,13 +86,14 @@ def metrics_fn(eval_pred):
     return {"accuracy": accuracy_score(labels, preds), "macro_f1": f1_score(labels, preds, average="macro")}
 
 
-def evaluate(trainer, ds) -> dict:
+def evaluate(trainer, ds, labels: list[str]) -> dict:
     out = trainer.predict(ds)
     preds = out.predictions.argmax(-1)
+    ids = list(range(len(labels)))
     return {"accuracy": round(float(accuracy_score(out.label_ids, preds)), 4),
-            "macro_f1": round(float(f1_score(out.label_ids, preds, average="macro")), 4),
-            "confusion_matrix": confusion_matrix(out.label_ids, preds, labels=[0, 1, 2]).tolist(),
-            "report": classification_report(out.label_ids, preds, labels=[0, 1, 2], target_names=LABELS,
+            "macro_f1": round(float(f1_score(out.label_ids, preds, labels=ids, average="macro", zero_division=0)), 4),
+            "confusion_matrix": confusion_matrix(out.label_ids, preds, labels=ids).tolist(),
+            "report": classification_report(out.label_ids, preds, labels=ids, target_names=labels,
                                             output_dict=True, zero_division=0)}
 
 
@@ -100,8 +101,12 @@ def main(base: str, epochs: float, lr: float, r: int, qlora: bool, smoke: bool, 
     from peft import LoraConfig, TaskType, get_peft_model, prepare_model_for_kbit_training
     from transformers import Trainer, TrainingArguments
 
-    train, val, test = classification_splits(max_rows=max_rows, dedupe=not smoke)
-    tok, model = load_backbone(base, smoke, qlora, train.text.tolist())
+    train, val, test, data_info = classification_splits(max_rows=max_rows, dedupe=not smoke)
+    labels = data_info["labels"]
+    for name, why in data_info["dropped"].items():
+        print(f"NOTE: class '{name}' left out - {why}.")
+    print(f"Training on {len(train)} distinct texts, classes: {labels}")
+    tok, model = load_backbone(base, smoke, qlora, train.text.tolist(), labels)
     if qlora:
         model = prepare_model_for_kbit_training(model)
     lora = LoraConfig(task_type=TaskType.SEQ_CLS, r=r, lora_alpha=2 * r, lora_dropout=0.1,
@@ -118,10 +123,10 @@ def main(base: str, epochs: float, lr: float, r: int, qlora: bool, smoke: bool, 
                              use_cpu=not torch.cuda.is_available())
     trainer = Trainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val,
                       compute_metrics=metrics_fn)
-    before = evaluate(trainer, ds_test)
+    before = evaluate(trainer, ds_test, labels)
     t0 = time.perf_counter()
     trainer.train()
-    after = evaluate(trainer, ds_test)
+    after = evaluate(trainer, ds_test, labels)
 
     model.save_pretrained(out_dir / "adapter")          # LoRA weights only (a few MB)
     merged = model.merge_and_unload()                   # fold adapters into the backbone for serving
@@ -133,7 +138,8 @@ def main(base: str, epochs: float, lr: float, r: int, qlora: bool, smoke: bool, 
               "train_seconds": round(time.perf_counter() - t0, 1),
               "before": {k: v for k, v in before.items() if k != "report"},
               "after": {k: v for k, v in after.items() if k != "report"},
-              "per_class_f1_after": {c: round(after["report"][c]["f1-score"], 4) for c in LABELS},
+              "per_class_f1_after": {c: round(after["report"][c]["f1-score"], 4) for c in labels},
+              "labels": labels, "data": data_info,
               "log_history": [h for h in trainer.state.log_history if "loss" in h or "eval_loss" in h]}
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2))
     (get_settings().artifacts_dir / "finetune" / "latest_classifier.json").write_text(

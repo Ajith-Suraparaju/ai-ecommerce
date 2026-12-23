@@ -757,6 +757,10 @@ def page_finetune():
     for name, r in res.items():
         with st.container(border=True):
             st.markdown(f"### {name} · {r['base_model']} · {r['method']}")
+            d = r.get("data") or {}
+            if d.get("dropped"):
+                st.caption("Trained on distinct review texts only (no sentence in both train and test). Left out: "
+                           + "; ".join(f"{k}: {v}" for k, v in d["dropped"].items()))
             c = st.columns(4)
             c[0].metric("Trainable params", f"{r['trainable_params']:,}", f"{r['trainable_pct']}% of {r['total_params']:,}")
             c[1].metric("Train time", f"{r['train_seconds']} s")
@@ -772,7 +776,9 @@ def page_finetune():
                 st.json(r["after"]["samples"][:1])
     txt = st.text_input("Try the fine-tuned classifier", "Late delivery. The order arrived very late, well after the estimated date.")
     if st.button("Classify"):
-        st.json(api("POST", "/finetune/predict", json={"texts": [txt]}))
+        out = api("POST", "/finetune/predict", json={"texts": [txt]})
+        if out:  # on an error, api() already showed the message
+            st.json(out)
     st.code("""# Real runs (GPU recommended - e.g. free Google Colab T4)
 python -m ecomai.finetune.lora_classifier --base distilbert-base-multilingual-cased --epochs 2
 python -m ecomai.finetune.lora_classifier --base neuralmind/bert-base-portuguese-cased --qlora

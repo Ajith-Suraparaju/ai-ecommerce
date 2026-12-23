@@ -1,6 +1,7 @@
 """Datasets for fine-tuning, built from the customer reviews.
 
-* classification : review text -> {negative, neutral, positive}
+* classification : review text -> {negative, neutral, positive} (classes without enough distinct
+                   texts are left out - see classification_splits)
 * instruction    : review text -> JSON insight (for causal-LM SFT). Labels come from
                    weak rules by default, or from Gemini as a *teacher* (distillation),
                    cached to JSONL so the free API is called only once per review.
@@ -34,18 +35,43 @@ def review_text(df: pd.DataFrame) -> pd.Series:
     return (title + ". " + msg).str.strip(". ").str.strip()
 
 
-def classification_splits(max_rows: int | None = 20000, seed: int = 42, dedupe: bool = True):
-    rev = get_repository().load("order_reviews").dropna(subset=["review_comment_message"]).copy()
-    rev["text"] = review_text(rev)
-    rev["label"] = pd.cut(rev.review_score, [0, 2, 3, 5], labels=[0, 1, 2]).astype(int)
-    rev = rev[["text", "label"]]
-    if dedupe:  # real reviews: avoid train/test leakage via duplicates (synthetic data is templated)
-        rev = rev.drop_duplicates()
-    if max_rows and len(rev) > max_rows:
-        rev = rev.sample(max_rows, random_state=seed)
-    train, test = train_test_split(rev, test_size=0.2, stratify=rev.label, random_state=seed)
+MIN_UNIQUE_PER_CLASS = 30
+
+
+def classification_splits(max_rows: int | None = 20000, seed: int = 42, dedupe: bool = True,
+                          min_per_class: int = MIN_UNIQUE_PER_CLASS):
+    """Train / val / test splits plus a report of what was used.
+
+    Returns (train, val, test, info). ``label`` is re-numbered 0..k-1 over ``info["labels"]``.
+    * dedupe: one row per distinct text (label = its most common score class), so the same
+      sentence can never be in both train and test - templated data would otherwise give a
+      fake ~100 % accuracy.
+    * a class with fewer than ``min_per_class`` distinct texts cannot be learned or evaluated
+      honestly, so it is left out and listed in ``info["dropped"]`` with the reason.
+    """
+    rev = get_repository().load("order_reviews").dropna(subset=["review_comment_message"])
+    df = pd.DataFrame({"text": review_text(rev),
+                       "label": pd.cut(rev.review_score, [0, 2, 3, 5], labels=[0, 1, 2]).astype(int)})
+    rows_with_text = len(df)
+    if dedupe:
+        df = df.groupby("text", as_index=False).label.agg(lambda x: x.mode().iat[0])
+    counts = df.label.value_counts()
+    need = min_per_class if dedupe else 2
+    kept = [i for i in range(len(LABELS)) if counts.get(i, 0) >= need]
+    dropped = {LABELS[i]: f"only {int(counts.get(i, 0))} distinct text(s) (need {need})"
+               for i in range(len(LABELS)) if i not in kept}
+    if len(kept) < 2:
+        raise ValueError(f"Not enough distinct review texts to fine-tune a classifier: {dropped}")
+    df = df[df.label.isin(kept)].copy()
+    df["label"] = df.label.map({old: new for new, old in enumerate(kept)})
+    if max_rows and len(df) > max_rows:
+        df = df.sample(max_rows, random_state=seed)
+    train, test = train_test_split(df, test_size=0.2, stratify=df.label, random_state=seed)
     train, val = train_test_split(train, test_size=0.1, stratify=train.label, random_state=seed)
-    return train.reset_index(drop=True), val.reset_index(drop=True), test.reset_index(drop=True)
+    info = {"labels": [LABELS[i] for i in kept], "dropped": dropped, "rows_with_text": rows_with_text,
+            "distinct_texts": {LABELS[i]: int(counts.get(i, 0)) for i in range(len(LABELS))},
+            "deduplicated": dedupe}
+    return train.reset_index(drop=True), val.reset_index(drop=True), test.reset_index(drop=True), info
 
 
 def weak_label(text: str, score: int) -> dict:

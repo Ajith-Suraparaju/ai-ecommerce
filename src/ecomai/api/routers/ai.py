@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from ecomai.api.schemas import (
     AgentRequest, FinetunePredictRequest, MCPCallRequest, RAGEvalRequest, RAGIndexRequest, RAGQuery, RAGSpaceRequest,
@@ -72,19 +72,23 @@ async def space(req: RAGSpaceRequest) -> dict:
 @rag.post("/evaluate")
 async def evaluate(req: RAGEvalRequest, _: User = Depends(require_owner),
                    visitor: Visitor = Depends(get_visitor)) -> dict:
-    from ecomai.rag.documents import build_corpus
-    from ecomai.rag.evaluation import evaluate_generation, evaluate_retrieval, make_eval_set
-    from ecomai.rag.pipeline import get_pipeline
+    """Owner only (slow; the judge uses AI calls). The result is saved for /rag/evaluate/latest."""
+    from ecomai.rag.evaluation import run_and_save
 
-    def run() -> dict:
-        qs = make_eval_set(build_corpus())
-        out = {"retrieval": [evaluate_retrieval(get_pipeline(s), qs, req.k) for s in req.stores]}
-        if req.with_llm_judge:
-            get_limiter().consume(visitor, cost=10)
-            out["generation"] = evaluate_generation(get_pipeline(req.stores[0]), qs, n=5)
-        return out
+    if req.with_llm_judge:
+        get_limiter().consume(visitor, cost=10)
+    return await asyncio.to_thread(run_and_save, tuple(req.stores), req.k, req.with_llm_judge)
 
-    return await asyncio.to_thread(run)
+
+@rag.get("/evaluate/latest")
+def evaluate_latest() -> dict:
+    """The last saved evaluation - public, costs nothing."""
+    from ecomai.rag.evaluation import load_saved
+
+    saved = load_saved()
+    if saved is None:
+        raise HTTPException(404, "No saved evaluation yet: run python -m ecomai.rag.evaluation")
+    return saved
 
 
 # ---------------------------------------------------------------- agents

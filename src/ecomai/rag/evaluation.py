@@ -97,3 +97,52 @@ def evaluate_generation(pipe: RAGPipeline, questions: list[dict], n: int = 5) ->
     avg = {m: round(statistics.mean(r[m] for r in rows), 2)
            for m in ("faithfulness", "answer_relevance", "context_relevance")}
     return {"averages": avg, "rows": rows}
+
+
+# ------------------------------------------------------------------ saved results
+def results_path():
+    from ecomai.core.config import get_settings
+
+    return get_settings().artifacts_dir / "rag_eval.json"
+
+
+def run_and_save(stores: tuple[str, ...] = ("chroma", "faiss"), k: int = 5, judge: bool = False) -> dict[str, Any]:
+    """Run the evaluation and keep the result, so visitors of the public demo can see it
+    without starting the (slow, AI-call-using) run themselves."""
+    import json
+    from datetime import datetime, timezone
+
+    from ecomai.rag.documents import build_corpus
+    from ecomai.rag.pipeline import get_pipeline
+
+    qs = make_eval_set(build_corpus())
+    out: dict[str, Any] = {"retrieval": [evaluate_retrieval(get_pipeline(s), qs, k) for s in stores]}
+    if judge:
+        out["generation"] = evaluate_generation(get_pipeline(stores[0]), qs, n=5)
+    out["run_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    path = results_path()
+    old = json.loads(path.read_text()) if path.exists() else {}
+    if not judge and "generation" in old:          # a retrieval-only run keeps the last judge scores
+        out["generation"] = old["generation"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=2))
+    return out
+
+
+def load_saved() -> dict[str, Any] | None:
+    import json
+
+    path = results_path()
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+
+    ap = argparse.ArgumentParser(description="Evaluate Chroma vs FAISS retrieval and save the result")
+    ap.add_argument("--judge", action="store_true", help="also score 5 answers with LLM-as-judge (~10 AI calls)")
+    ap.add_argument("-k", type=int, default=5)
+    res = run_and_save(k=ap.parse_args().k, judge=ap.parse_args().judge)
+    print(json.dumps(res["retrieval"], indent=2))
+    print(f"Saved to {results_path()}")

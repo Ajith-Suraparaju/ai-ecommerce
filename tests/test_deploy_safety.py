@@ -96,3 +96,17 @@ def test_agent_step_limit_gives_polite_answer_not_crash(scripted):
     out = OpsAgent(llm=looping).ask("Something hard", "loop")
     assert out["answer"] == STEP_LIMIT_ANSWER and len(out["steps"]) >= 5
     assert not is_grounded("agent", out)   # never saved to the cache
+
+
+def test_visitors_see_saved_rag_evaluation_but_cannot_run_it(public, tmp_path, monkeypatch):
+    from ecomai.rag import evaluation
+
+    monkeypatch.setattr(evaluation, "results_path", lambda: tmp_path / "rag_eval.json")
+    viewer = _login(public, "recruiter", "hire-me")
+    assert public.get("/rag/evaluate/latest").status_code == 404            # nothing saved yet
+    assert public.post("/rag/evaluate", json={}, headers=viewer).status_code == 403
+    owner = _login(public, "owner", "a-long-private-password")
+    ran = public.post("/rag/evaluate", json={"stores": ["faiss"]}, headers=owner)
+    assert ran.status_code == 200 and ran.json()["retrieval"][0]["store"] == "faiss"
+    saved = public.get("/rag/evaluate/latest").json()                       # no login needed
+    assert saved["retrieval"] == ran.json()["retrieval"] and "run_at" in saved

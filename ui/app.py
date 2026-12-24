@@ -458,15 +458,23 @@ def page_rag():
         if st.button("Search"):
             st.dataframe(pd.DataFrame(api("POST", "/rag/search", json=body) or []), hide_index=True, width="stretch")
     with t4:
-        judge = st.toggle("Also run LLM-as-judge (uses ~10 AI calls)")
-        if st.button("Evaluate Chroma vs FAISS"):
-            with st.spinner("Running evaluation…"):
-                res = api("POST", "/rag/evaluate", auth=True, json={"with_llm_judge": judge}, timeout=1800)
-            if res:
-                st.dataframe(pd.DataFrame(res["retrieval"]), hide_index=True, width="stretch")
-                if res.get("generation"):
-                    st.json(res["generation"]["averages"])
-                    st.dataframe(pd.DataFrame(res["generation"]["rows"]), width="stretch")
+        saved = api("GET", "/rag/evaluate/latest", show_error=False)
+        if saved:
+            st.caption(f"Chroma vs FAISS on the same {saved['retrieval'][0]['n_questions']} test questions "
+                       f"(hit rate, MRR, latency) · last run {saved['run_at']}")
+            st.dataframe(pd.DataFrame(saved["retrieval"]), hide_index=True, width="stretch")
+            if saved.get("generation"):
+                st.markdown("**LLM-as-judge** - answers scored by a second model")
+                st.json(saved["generation"]["averages"])
+                st.dataframe(pd.DataFrame(saved["generation"]["rows"]), width="stretch")
+        else:
+            st.info("No evaluation saved yet. Run: python -m ecomai.rag.evaluation --judge")
+        if os.getenv("PUBLIC_MODE", "false").lower() != "true":  # the run itself is owner-only
+            judge = st.toggle("Also run LLM-as-judge (uses ~10 AI calls)")
+            if st.button("Run evaluation again"):
+                with st.spinner("Running evaluation…"):
+                    if api("POST", "/rag/evaluate", auth=True, json={"with_llm_judge": judge}, timeout=1800):
+                        st.rerun()
 
 
 TYPE_COLORS = {"policy": "#7c3aed", "product": "#0ea5e9", "seller": "#f59e0b", "review": "#10b981"}

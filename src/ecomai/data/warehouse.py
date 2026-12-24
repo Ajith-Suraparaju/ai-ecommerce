@@ -147,7 +147,7 @@ class Warehouse:
                    ROUND(SUM(net_item_value + freight), 2) AS gmv,
                    ROUND(AVG(net_item_value + freight), 2) AS avg_order_value,
                    ROUND(AVG(delivery_days), 2) AS avg_delivery_days,
-                   ROUND(AVG(CASE WHEN is_late THEN 1 ELSE 0 END) * 100, 2) AS late_pct
+                   ROUND(AVG(is_late::INT) * 100, 2) AS late_pct  -- delivered orders only (NULL = not delivered)
             FROM order_facts
         """)
         out = df.iloc[0].to_dict()

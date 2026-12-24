@@ -201,6 +201,9 @@ class OpenRouterClient:
             extra["models"] = self.route()
         if top_k:
             extra["top_k"] = top_k
+        # "Thinking" models spend output tokens on hidden reasoning first; with a small max_tokens
+        # that can leave nothing for the answer. Keep the reasoning short (ignored by other models).
+        extra["reasoning"] = {"effort": "low", "exclude": True}
         if extra:
             kw["extra_body"] = extra
         if tools:
@@ -217,6 +220,21 @@ class OpenRouterClient:
                                        "free quota is used up.")
         return LLMUnavailableError(f"OpenRouter call failed: {exc}")
 
+    EMPTY_REPLY = ("The model returned no text: it used all {n} output tokens before answering "
+                   "(reasoning models think first). Raise 'max tokens' and try again.")
+    CUT_OFF = "\n\n_(stopped at the {n}-token limit - raise 'max tokens' for a longer answer)_"
+
+    def _checked(self, text: str, finish: str | None, max_tokens: int | None) -> dict:
+        """Never hand back a silent blank: explain empty or cut-off replies."""
+        n = max_tokens or self.settings.llm_max_output_tokens
+        if not text.strip():
+            return {"text": "", "finish_reason": finish, "warning": self.EMPTY_REPLY.format(n=n)
+                    if finish == "length" else f"The model returned an empty reply (finish reason: {finish})."}
+        out = {"text": text, "finish_reason": finish}
+        if finish == "length":
+            out["warning"] = self.CUT_OFF.format(n=n).strip().strip("_()")
+        return out
+
     # --------------------------------------------------------------- generation
     def generate(self, prompt: str | list, **cfg: Any) -> dict:
         t0 = time.perf_counter()
@@ -225,8 +243,9 @@ class OpenRouterClient:
         except Exception as exc:  # noqa: BLE001
             raise self._wrap(exc) from exc
         u = resp.usage
-        return {"text": resp.choices[0].message.content or "", "model": resp.model or self.model,
-                "latency_s": round(time.perf_counter() - t0, 3),
+        ch = resp.choices[0]
+        return {**self._checked(ch.message.content or "", ch.finish_reason, cfg.get("max_tokens")),
+                "model": resp.model or self.model, "latency_s": round(time.perf_counter() - t0, 3),
                 "usage": {"prompt_tokens": getattr(u, "prompt_tokens", None),
                           "output_tokens": getattr(u, "completion_tokens", None),
                           "total_tokens": getattr(u, "total_tokens", None)}}
@@ -237,18 +256,38 @@ class OpenRouterClient:
             resp = await self._aclient.chat.completions.create(**self._request(prompt, **cfg))
         except Exception as exc:  # noqa: BLE001
             raise self._wrap(exc) from exc
-        return {"text": resp.choices[0].message.content or "", "model": resp.model or self.model,
-                "latency_s": round(time.perf_counter() - t0, 3)}
+        ch = resp.choices[0]
+        return {**self._checked(ch.message.content or "", ch.finish_reason, cfg.get("max_tokens")),
+                "model": resp.model or self.model, "latency_s": round(time.perf_counter() - t0, 3)}
+
+    def _stream_end(self, got_text: bool, finish: str | None, cfg: dict) -> str | None:
+        n = cfg.get("max_tokens") or self.settings.llm_max_output_tokens
+        if not got_text:
+            return "⚠️ " + (self.EMPTY_REPLY.format(n=n) if finish == "length"
+                            else f"The model returned an empty reply (finish reason: {finish}).")
+        return self.CUT_OFF.format(n=n) if finish == "length" else None
 
     def stream(self, prompt: str, **cfg: Any) -> Iterator[str]:
+        got, finish = False, None
         for chunk in self._client.chat.completions.create(**self._request(prompt, **cfg), stream=True):
-            if chunk.choices and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+            if chunk.choices:
+                finish = chunk.choices[0].finish_reason or finish
+                if chunk.choices[0].delta.content:
+                    got = True
+                    yield chunk.choices[0].delta.content
+        if end := self._stream_end(got, finish, cfg):
+            yield end
 
     async def astream(self, prompt: str, **cfg: Any) -> AsyncIterator[str]:
+        got, finish = False, None
         async for chunk in await self._aclient.chat.completions.create(**self._request(prompt, **cfg), stream=True):
-            if chunk.choices and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+            if chunk.choices:
+                finish = chunk.choices[0].finish_reason or finish
+                if chunk.choices[0].delta.content:
+                    got = True
+                    yield chunk.choices[0].delta.content
+        if end := self._stream_end(got, finish, cfg):
+            yield end
 
     def structured(self, prompt: str, schema: type[T], **cfg: Any) -> T:
         """Structured output via a forced tool call - works on every model that supports tools,

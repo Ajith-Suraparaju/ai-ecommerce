@@ -43,7 +43,8 @@ def _safe(fn):
 def get_database_schema() -> str:
     """Return the tables and columns of the e-commerce DuckDB warehouse. Call this before writing SQL.
     There is also a view order_facts(order_id, customer_id, customer_state, customer_segment, order_status,
-    order_purchase_timestamp, order_month, net_item_value, freight, n_items, delivery_days, is_late)."""
+    order_purchase_timestamp, order_month, net_item_value, freight, n_items, delivery_days, is_late).
+    is_late is NULL for undelivered orders: late rate = AVG(is_late::INT)*100 (late / delivered orders)."""
     return schema_prompt()
 
 
@@ -59,7 +60,8 @@ def run_sql_query(sql: str) -> str:
 
 @_safe
 def get_business_kpis() -> str:
-    """Return headline KPIs: orders, customers, GMV, average order value, delivery days, late %, review score."""
+    """Return headline KPIs: orders, customers, GMV, average order value, delivery days,
+    late % (late deliveries / delivered orders) and review score."""
     return _json(get_warehouse().kpis())
 
 

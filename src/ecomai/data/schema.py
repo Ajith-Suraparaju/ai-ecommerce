@@ -103,4 +103,7 @@ TABLES: dict[str, TableSchema] = {
 
 def schema_prompt() -> str:
     """Compact schema description injected into LLM prompts (text-to-SQL)."""
-    return "\n".join(t.describe() for t in TABLES.values())
+    return "\n".join(t.describe() for t in TABLES.values()) + "\n" + METRIC_RULES
+
+
+METRIC_RULES = ('Metric definitions (use exactly these): late rate = AVG(is_late::INT) * 100 over order_facts - is_late is NULL for orders not delivered yet and AVG skips them, so the rate is "late deliveries / delivered orders"; never divide by COUNT(*) of all orders.')

@@ -168,3 +168,41 @@ def test_agent_provider_errors_become_clear_messages(openrouter, status, expecte
     finally:
         agent_mod._agent = None
     assert r.status_code == expected_code and words in r.json()["detail"]
+
+
+def finished(content, reason):
+    out = completion(content)
+    out["choices"][0]["finish_reason"] = reason
+    return out
+
+
+def sse(*parts, finish="stop"):
+    """A streamed completion: one chunk per text part, then the finish reason."""
+    chunks = [{"id": "g", "object": "chat.completion.chunk", "created": 0, "model": "m",
+               "choices": [{"index": 0, "delta": {"content": p}, "finish_reason": None}]} for p in parts]
+    chunks.append({"id": "g", "object": "chat.completion.chunk", "created": 0, "model": "m",
+                   "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
+    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    return lambda request: httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+def test_blank_reply_from_a_thinking_model_is_explained(openrouter):
+    fake = FakeOpenRouter(finished("", "length"))
+    out = client_for(fake).generate("3 ideas", max_tokens=512)
+    assert out["text"] == "" and "used all 512 output tokens" in out["warning"]
+    assert fake.requests[0]["body"]["reasoning"] == {"effort": "low", "exclude": True}   # keep thinking short
+
+
+def test_cut_off_reply_is_flagged(openrouter):
+    out = client_for(FakeOpenRouter(finished("1. Faster carriers\n2. Better", "length"))).generate("3 ideas", max_tokens=64)
+    assert out["text"].startswith("1.") and "64-token limit" in out["warning"]
+    ok = client_for(FakeOpenRouter(finished("All three ideas.", "stop"))).generate("x")
+    assert "warning" not in ok
+
+
+def test_stream_never_ends_silently(openrouter):
+    assert "".join(client_for(sse("Hello", " world")).stream("hi")) == "Hello world"
+    cut = "".join(client_for(sse("1. Faster", finish="length")).stream("hi", max_tokens=64))
+    assert cut.startswith("1. Faster") and "64-token limit" in cut
+    empty = "".join(client_for(sse(finish="length")).stream("hi", max_tokens=512))
+    assert empty.startswith("⚠️") and "used all 512 output tokens" in empty

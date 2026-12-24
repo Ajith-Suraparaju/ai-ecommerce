@@ -15,6 +15,33 @@ import pandas as pd
 import streamlit as st
 
 API = os.getenv("API_BASE_URL", "http://localhost:8000")
+PUBLIC = os.getenv("PUBLIC_MODE", "false").lower() == "true"  # public demo: no internal links, no owner buttons
+
+
+def compact(n: float, prefix: str = "") -> str:
+    """1234567 -> 1.23M, so big numbers fit in a metric tile."""
+    for div, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(n) >= div:
+            return f"{prefix}{n / div:.3g}{unit}"
+    return f"{prefix}{n:,.0f}"
+
+
+def error_text(raw: str) -> str:
+    """The friendly message from an API error body - never raw JSON."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return raw
+    detail = body.get("detail", body) if isinstance(body, dict) else body
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("detail") or detail
+    if isinstance(detail, list):  # validation errors
+        detail = "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail)
+    return str(detail)
+
+
+def owner_only(what: str) -> None:
+    st.caption(f"🔒 {what} is owner-only in the public demo.")
 USER, PASSWORD = os.getenv("DEMO_USERNAME", "recruiter"), os.getenv("DEMO_PASSWORD", "hire-me")
 GITHUB = os.getenv("GITHUB_URL", "https://github.com/Ajith-Suraparaju/ai-ecommerce")
 
@@ -82,11 +109,7 @@ def api(method: str, path: str, auth: bool = False, timeout: float = 180, show_e
             continue
         break
     if r.status_code >= 400:
-        try:
-            body = r.json()
-            detail = body.get("detail", body) if isinstance(body, dict) else body
-        except ValueError:
-            detail = r.text
+        detail = error_text(r.text)
         st.session_state["last_error_status"] = r.status_code
         msg = f"{r.status_code} · {detail}"
         st.session_state["last_error"] = msg
@@ -137,12 +160,15 @@ def page_overview():
     st.write("")
     health = cached("/health") or {}
     k = cached("/data/kpis") or {}
-    cols = st.columns(7)
-    for c, (label, key, fmt) in zip(cols, [("Orders", "orders", "{:,.0f}"), ("Customers", "customers", "{:,.0f}"),
-                                            ("GMV", "gmv", "R$ {:,.0f}"), ("Avg order", "avg_order_value", "R$ {:,.2f}"),
-                                            ("Delivery days", "avg_delivery_days", "{:.1f}"), ("Late %", "late_pct", "{:.1f}%"),
-                                            ("Review score", "avg_review_score", "{:.2f} ★")]):
-        c.metric(label, fmt.format(k[key]) if k.get(key) is not None else "—")
+    cur = health.get("currency", "$")
+    tiles = [("Orders", "orders", compact), ("Customers", "customers", compact),
+             ("GMV", "gmv", lambda v: compact(v, cur)), ("Avg order", "avg_order_value", lambda v: f"{cur}{v:,.0f}"),
+             ("Delivery days", "avg_delivery_days", lambda v: f"{v:.1f}"),
+             ("Late %", "late_pct", lambda v: f"{v:.1f}%"), ("Review score", "avg_review_score", lambda v: f"{v:.2f} ★")]
+    for row in (tiles[:4], tiles[4:]):  # two rows, so numbers are never cut off
+        for c, (label, key, fmt) in zip(st.columns(4), row):
+            c.metric(label, fmt(k[key]) if k.get(key) is not None else "—",
+                     help="Late % = delivered orders that arrived after the promised date" if key == "late_pct" else None)
 
     st.subheader("Architecture")
     with st.container():
@@ -169,7 +195,8 @@ def page_overview():
             ["MCP", "src/ecomai/mcp_server/", "/mcp/inspect"],
             ["Fine-tuning", "src/ecomai/finetune/", "/finetune/results"],
         ], columns=["Skill", "Code", "Endpoint"]), hide_index=True, width="stretch")
-        st.caption(f"API: [{API}/docs]({API}/docs) · LLM configured: **{health.get('llm_configured')}** "
+        api_link = "API docs: private in the public demo" if PUBLIC else f"API: [{API}/docs]({API}/docs)"
+        st.caption(f"{api_link} · LLM configured: **{health.get('llm_configured')}** "
                    f"({health.get('llm_model')}) · Code: [{GITHUB}]({GITHUB})")
 
 
@@ -178,13 +205,13 @@ def page_data():
     st.caption("`DataRepository` auto-discovers the files, validates the schema, and loads tables concurrently with asyncio.")
     prof = cached("/data/profile")
     if prof:
-        st.dataframe(pd.DataFrame(prof), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(prof).dropna(axis=1, how="all"), hide_index=True, width="stretch")
     t1, t2, t3, t4 = st.tabs(["Revenue trend", "By state", "Categories", "Review vs delay"])
     with t1:
         df = pd.DataFrame(cached("/data/charts/monthly_revenue") or [])
         if not df.empty:
             st.altair_chart(alt.Chart(df).mark_area(opacity=.35, line=True).encode(
-                x="month:T", y=alt.Y("gmv:Q", title="GMV (R$)"), tooltip=["month", "gmv", "orders"]), width="stretch")
+                x="month:T", y=alt.Y("gmv:Q", title="GMV"), tooltip=["month", "gmv", "orders"]), width="stretch")
     with t2:
         df = pd.DataFrame(cached("/data/charts/orders_by_state") or [])
         if not df.empty:
@@ -217,7 +244,11 @@ def page_data():
 
 def page_backend():
     st.header("⚙️ Backend: FastAPI")
-    st.markdown(f"Open the interactive docs: **[{API}/docs]({API}/docs)** (OAuth2 → `{USER}` / `{PASSWORD}`)")
+    if PUBLIC:  # the API has no public address: visitors reach it only through this website
+        st.markdown(f"The API runs privately behind this website. Every endpoint is in the code: "
+                    f"**[src/ecomai/api]({GITHUB}/tree/main/src/ecomai/api)**")
+    else:
+        st.markdown(f"Open the interactive docs: **[{API}/docs]({API}/docs)** (OAuth2 → `{USER}` / `{PASSWORD}`)")
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**What's implemented**\n- Routers per domain, Pydantic v2 schemas\n- JWT auth (OAuth2 password flow), "
@@ -234,7 +265,9 @@ def page_backend():
         prompts = api("GET", "/prompts") or []
         for p in prompts:
             with st.expander(f"📝 {p['name']}  ·  `{p['id']}`"):
-                new_tpl = st.text_area("template", p["template"], key=f"t{p['id']}")
+                new_tpl = st.text_area("template", p["template"], key=f"t{p['id']}", disabled=PUBLIC)
+                if PUBLIC:
+                    continue
                 a, b = st.columns(2)
                 if a.button("Update", key=f"u{p['id']}"):
                     api("PUT", f"/prompts/{p['id']}", auth=True, json={"name": p["name"], "template": new_tpl, "tags": p["tags"]})
@@ -242,18 +275,23 @@ def page_backend():
                 if b.button("Delete", key=f"d{p['id']}"):
                     api("DELETE", f"/prompts/{p['id']}", auth=True)
                     st.rerun()
-        with st.form("new_prompt", clear_on_submit=True):
-            name = st.text_input("Name")
-            tpl = st.text_area("Template", "Summarise the complaints about {product}")
-            if st.form_submit_button("Create") and name:
-                api("POST", "/prompts", auth=True, json={"name": name, "template": tpl, "tags": []})
-                st.rerun()
+        if PUBLIC:
+            owner_only("Creating, editing and deleting prompts")
+        else:
+            with st.form("new_prompt", clear_on_submit=True):
+                name = st.text_input("Name")
+                tpl = st.text_area("Template", "Summarise the complaints about {product}")
+                if st.form_submit_button("Create") and name:
+                    api("POST", "/prompts", auth=True, json={"name": name, "template": tpl, "tags": []})
+                    st.rerun()
 
 
 def page_ml():
     st.header("📈 Machine learning & neural networks")
     m = api("GET", "/ml/metrics") or {}
-    if st.button("🚀 Train / retrain all models (background task)"):
+    if PUBLIC:
+        owner_only("Retraining")
+    elif st.button("🚀 Train / retrain all models (background task)"):
         api("POST", "/ml/train", auth=True, json={})
         st.info("Training started — refresh in ~30 s. Status: /ml/status")
     if not any(m.values()):
@@ -285,9 +323,16 @@ def page_ml():
         cm = r["leaderboard"][r["best_model"]]["confusion_matrix"]
         cmdf = pd.DataFrame([(a_, p_, cm[i][j]) for i, a_ in enumerate(["ok", "bad"]) for j, p_ in enumerate(["ok", "bad"])],
                             columns=["actual", "predicted", "n"])
-        st.altair_chart(alt.Chart(cmdf).mark_rect().encode(x="predicted:N", y="actual:N", color="n:Q", tooltip=["n"])
-                        + alt.Chart(cmdf).mark_text(fontSize=18).encode(x="predicted:N", y="actual:N", text="n:Q"),
-                        width="content")
+        order = ["ok", "bad"]
+        base = alt.Chart(cmdf).encode(x=alt.X("predicted:N", sort=order, axis=alt.Axis(labelAngle=0, labelFontSize=14)),
+                                      y=alt.Y("actual:N", sort=order, axis=alt.Axis(labelFontSize=14)))
+        st.markdown("**Confusion matrix** (test set)")
+        st.altair_chart((base.mark_rect().encode(color=alt.Color("n:Q", scale=alt.Scale(scheme="blues"), legend=None),
+                                                 tooltip=["actual", "predicted", "n"])
+                         + base.mark_text(fontSize=20, fontWeight="bold").encode(
+                             text=alt.Text("n:Q", format=","),
+                             color=alt.condition(alt.datum.n > cmdf.n.max() / 2, alt.value("white"), alt.value("black"))))
+                        .properties(width=360, height=280), width="content")
         a, b = st.columns(2)
         dd = a.slider("Actual delivery days", 1, 60, 25)
         ed = b.slider("Promised days", 5, 40, 15)
@@ -348,16 +393,22 @@ def page_llm():
                         with httpx.stream("POST", f"{API}/llm/stream", json=body, timeout=120,
                                           headers=visitor_headers() | {"Authorization": f"Bearer {_token()}"}) as r:
                             if r.status_code >= 400:
-                                yield f"⚠️ {r.read().decode()}"
+                                yield f"⚠️ {error_text(r.read().decode())}"
                                 return
                             for line in r.iter_lines():
                                 if line.startswith("data: ") and line != "data: [DONE]":
-                                    yield line[6:]
+                                    try:
+                                        yield json.loads(line[6:])
+                                    except ValueError:  # an older API that sends plain text
+                                        yield line[6:]
                     st.write_stream(gen())
                 else:
                     res = api("POST", "/llm/generate", auth=True, json=body)
                     if res:
-                        st.markdown(res["text"])
+                        if res.get("text"):
+                            st.markdown(res["text"])
+                        if res.get("warning"):
+                            st.warning(res["warning"])
                         st.caption(f"{res['latency_s']} s")
     with t[1]:
         review = st.text_area("Customer review", "Box arrived crushed and two weeks late. I want my money back!!")
@@ -379,7 +430,8 @@ def page_llm():
             c[0].metric("Characters", res["chars"])
             c[1].metric("Words", res["words"])
             c[2].metric("BPE tokens (from scratch)", res["bpe_count"])
-            c[3].metric("Gemini tokens (Gemini only)", res.get("gemini_token_count", "—"))
+            if res.get("gemini_token_count") is not None:  # only the Gemini API exposes a token counter
+                c[3].metric("Gemini tokens", res["gemini_token_count"])
             st.caption(f"BPE tokenizer trained from scratch on the review corpus · vocab {res['bpe_vocab_size']}")
     with t[3]:
         txt = st.text_input("Sentence", "the seller shipped my order late again")
@@ -432,13 +484,18 @@ def page_llm():
 def page_rag():
     st.header("📚 Retrieval-Augmented Generation")
     store = st.radio("Vector store", ["chroma", "faiss"], horizontal=True)
-    c1, c2 = st.columns([1, 3])
-    if c1.button("Build / load index"):
-        with st.spinner("Embedding documents…"):
-            st.json(api("POST", "/rag/index", auth=True, json={"store": store}, timeout=900))
-    if c2.button("Rebuild from scratch"):
-        with st.spinner("Re-embedding all documents…"):
-            st.json(api("POST", "/rag/index", auth=True, json={"store": store, "rebuild": True}, timeout=1800))
+    if PUBLIC:
+        owner_only("Building the index")
+    else:
+        c1, c2 = st.columns([1, 3])
+        if c1.button("Build / load index"):
+            with st.spinner("Embedding documents…"):
+                if res := api("POST", "/rag/index", auth=True, json={"store": store}, timeout=900):
+                    st.json(res)
+        if c2.button("Rebuild from scratch"):
+            with st.spinner("Re-embedding all documents…"):
+                if res := api("POST", "/rag/index", auth=True, json={"store": store, "rebuild": True}, timeout=1800):
+                    st.json(res)
     q = st.text_input("Question", "What can a customer do if the order arrives more than 10 days late?")
     a, b, c = st.columns(3)
     doc_type = a.selectbox("Filter", ["any", "policy", "product", "seller", "review"])
@@ -731,7 +788,10 @@ def page_mcp():
     if info:
         c1, c2, c3 = st.columns(3)
         c1.markdown("**Tools**")
-        c1.dataframe(pd.DataFrame(info["tools"])[["name", "description"]], hide_index=True)
+        c1.markdown(f"**{len(info['tools'])} tools**")
+        for t_ in info["tools"]:
+            c1.markdown(f"`{t_['name']}`  \n<span style='font-size:0.85em;color:gray'>{t_['description']}</span>",
+                        unsafe_allow_html=True)
         c2.markdown("**Resources**")
         c2.write(info["resources"])
         c3.markdown("**Prompts**")
@@ -770,6 +830,12 @@ def page_finetune():
             if d.get("dropped"):
                 st.caption("Trained on distinct review texts only (no sentence in both train and test). Left out: "
                            + "; ".join(f"{k}: {v}" for k, v in d["dropped"].items()))
+            if r.get("after", {}).get("accuracy", 0) >= 0.99 and d.get("deduplicated"):
+                st.caption(f"Why a near-perfect score is not leakage: duplicates were removed before the split, "
+                           f"so every test sentence is new to the model. The reviews are template-based "
+                           f"({sum(d.get('distinct_texts', {}).values()):,} distinct texts behind "
+                           f"{d.get('rows_with_text', 0):,} reviews), which makes negative vs positive easy to "
+                           f"separate. Real, free-form reviews would score lower.")
             c = st.columns(4)
             c[0].metric("Trainable params", f"{r['trainable_params']:,}", f"{r['trainable_pct']}% of {r['total_params']:,}")
             c[1].metric("Train time", f"{r['train_seconds']} s")

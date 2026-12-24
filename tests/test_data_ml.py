@@ -92,3 +92,15 @@ def test_features_are_sampled_inside_duckdb():
     assert s.delivery_days.notna().all() and s[["distance_km", "item_price"]].notna().all().all()
     rfm = build_customer_rfm(sample=200)
     assert len(rfm) == 200 and rfm.customer_unique_id.is_unique and rfm.frequency.ge(1).all()
+
+
+def test_late_rate_counts_delivered_orders_only():
+    from ecomai.data.warehouse import get_warehouse
+
+    wh = get_warehouse()
+    ref = wh.query("SELECT 100.0 * SUM(is_late::INT) / COUNT(is_late) AS r, COUNT(*) - COUNT(is_late) AS undelivered "
+                   "FROM order_facts")
+    assert ref.undelivered[0] > 0                                   # the test data has undelivered orders
+    assert wh.kpis()["late_pct"] == round(float(ref.r[0]), 2)       # same definition as the "By state" chart
+    from ecomai.data.schema import schema_prompt
+    assert "late deliveries / delivered orders" in schema_prompt()  # and the agents are told so

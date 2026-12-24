@@ -1,7 +1,9 @@
 """LLM fundamentals: generation, streaming, prompt lab, tokens, attention, sampling, embeddings, prompt CRUD."""
 from __future__ import annotations
 
+
 import asyncio
+import json
 from functools import lru_cache
 
 import numpy as np
@@ -55,9 +57,15 @@ async def stream(req: GenerateRequest, _: User = Depends(get_current_user),
     get_limiter().consume(visitor)
 
     async def events():
-        async for chunk in get_gemini().astream(req.prompt, system=req.system, temperature=req.temperature,
-                                                max_tokens=req.max_tokens):
-            yield f"data: {chunk}\n\n"
+        # each chunk is JSON-encoded so text with line breaks survives the SSE framing
+        try:
+            async for chunk in get_gemini().astream(req.prompt, system=req.system, temperature=req.temperature,
+                                                    max_tokens=req.max_tokens):
+                yield f"data: {json.dumps(chunk)}\n\n"
+        except Exception as exc:  # noqa: BLE001 - the stream has started: report in-band, not as HTTP 500
+            from ecomai.api.errors import classify
+
+            yield f"data: {json.dumps('⚠️ ' + classify(exc)[1])}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")

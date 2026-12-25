@@ -42,7 +42,7 @@ html, body, .stApp {{
 [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stBottomBlockContainer"] {{
   background: transparent !important;
 }}
-[data-testid="stHeader"] {{ background: rgba(255,255,255,.55) !important; backdrop-filter: blur(10px); }}
+[data-testid="stHeader"] {{ background: transparent !important; }}
 .block-container {{ padding-top: 1.6rem; max-width: 1300px; }}
 
 /* ---------- type ---------- */
@@ -107,8 +107,8 @@ a:hover {{ text-decoration: underline; }}
 
 /* ---------- sidebar ---------- */
 [data-testid="stSidebar"] {{
-  background: linear-gradient(180deg, rgba(245,248,255,.92), rgba(236,242,255,.92)) !important;
-  border-right: 1px solid var(--line); backdrop-filter: blur(12px);
+  background: linear-gradient(180deg, #F5F8FF, #ECF2FF) !important;
+  border-right: 1px solid var(--line);
 }}
 [data-testid="stSidebarNav"] a {{ border-radius: 10px; }}
 [data-testid="stSidebarNav"] a[aria-current="page"] {{
@@ -160,19 +160,30 @@ a:hover {{ text-decoration: underline; }}
 code {{ color: {BLUE}; background: rgba(47,91,255,.06); border-radius: 6px; }}
 
 /* ---------- snow ---------- */
-.snow {{ position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }}
+.snow {{ position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden; }}  /* behind all content */
 .snow i {{
-  position: absolute; top: -12px; border-radius: 50%;
+  position: absolute; top: -12px; border-radius: 50%; will-change: transform;
   background: radial-gradient(circle at 35% 35%, #FFFFFF 0%, #BFDBFE 40%, #7FB2FF 100%);
   box-shadow: 0 0 8px 1px rgba(96,165,250,.55);
-  animation: snow-fall linear infinite, snow-sway ease-in-out infinite alternate;
+  animation: snow linear infinite;
 }}
-@keyframes snow-fall {{ to {{ transform: translateY(108vh); }} }}
-@keyframes snow-sway {{ from {{ margin-left: -14px; }} to {{ margin-left: 14px; }} }}
+/* fall + drift in ONE transform: runs on the graphics card, no page re-layout per frame */
+@keyframes snow {{
+  0%   {{ transform: translate3d(0, 0, 0); }}
+  25%  {{ transform: translate3d(14px, 27vh, 0); }}
+  50%  {{ transform: translate3d(-12px, 54vh, 0); }}
+  75%  {{ transform: translate3d(12px, 81vh, 0); }}
+  100% {{ transform: translate3d(0, 108vh, 0); }}
+}}
 /* content above the snow */
-[data-testid="stMainBlockContainer"], [data-testid="stSidebar"], [data-testid="stHeader"],
-[data-testid="stBottom"] {{ position: relative; z-index: 1; }}
+[data-testid="stMainBlockContainer"] {{ position: relative; z-index: 1; }}
+/* header and chat bar keep Streamlit's own positioning (absolute / sticky) - only lift them above the snow */
+[data-testid="stHeader"], [data-testid="stBottom"] {{ z-index: 3; }}
+/* the chat input sits a little higher, with breathing room under it */
+[data-testid="stBottomBlockContainer"] {{ padding-bottom: 1.25rem !important; padding-top: 1rem !important; }}
+[data-testid="stSidebar"] {{ z-index: 2 !important; }}  /* flakes never cross the sidebar text */
 @media (prefers-reduced-motion: reduce) {{ .snow {{ display: none; }} }}
+@media (max-width: 760px) {{ .snow i:nth-child(n+25) {{ display: none; }} }}  /* phones: 24 flakes, not 64 */
 """
 
 
@@ -185,9 +196,8 @@ def _snowflakes(n: int = 64, seed: int = 7) -> str:
         fall = rnd.uniform(9, 22) * (1.25 if size <= 4 else 1.0)  # small flakes = far away = slower
         flakes.append(
             f'<i style="left:{rnd.uniform(0, 100):.2f}%;width:{size}px;height:{size}px;'
-            f'opacity:{rnd.uniform(.5, .95):.2f};filter:blur({0 if size > 5 else .6}px);'
-            f'animation-duration:{fall:.1f}s,{rnd.uniform(2.5, 5):.1f}s;'
-            f'animation-delay:-{rnd.uniform(0, fall):.1f}s,-{rnd.uniform(0, 4):.1f}s"></i>')
+            f'opacity:{rnd.uniform(.5, .95):.2f};'
+            f'animation-duration:{fall:.1f}s;animation-delay:-{rnd.uniform(0, fall):.1f}s"></i>')
     return f'<div class="snow" aria-hidden="true">{"".join(flakes)}</div>'
 
 

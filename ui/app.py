@@ -13,6 +13,7 @@ import httpx
 import numpy as np
 import pandas as pd
 import streamlit as st
+from theme import apply_theme, page_header
 
 API = os.getenv("API_BASE_URL", "http://localhost:8000")
 PUBLIC = os.getenv("PUBLIC_MODE", "false").lower() == "true"  # public demo: no internal links, no owner buttons
@@ -46,17 +47,7 @@ USER, PASSWORD = os.getenv("DEMO_USERNAME", "recruiter"), os.getenv("DEMO_PASSWO
 GITHUB = os.getenv("GITHUB_URL", "https://github.com/Ajith-Suraparaju/ai-ecommerce")
 
 st.set_page_config(page_title="E-commerce AI Playground", page_icon="🛒", layout="wide")
-st.markdown("""
-<style>
-  .block-container {padding-top: 1.6rem; max-width: 1300px;}
-  .hero {padding: 1.4rem 1.6rem; border-radius: 14px; color: #fff;
-         background: linear-gradient(120deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);}
-  .hero h1 {margin: 0 0 .3rem 0; font-size: 2.0rem;} .hero p {margin: 0; opacity: .9;}
-  .pill {display:inline-block; padding: 2px 10px; margin: 6px 6px 0 0; border-radius: 999px;
-         background: rgba(255,255,255,.14); font-size: .8rem;}
-  .tok {display:inline-block; padding: 2px 5px; margin: 2px; border-radius: 5px; font-family: monospace;}
-  div[data-testid="stMetricValue"] {font-size: 1.5rem;}
-</style>""", unsafe_allow_html=True)
+apply_theme()  # white + blue, Space Grotesk / Inter, light-blue snow (ui/theme.py)
 
 
 # ------------------------------------------------------------------ API helpers
@@ -201,7 +192,7 @@ def page_overview():
 
 
 def page_data():
-    st.header("🐍 Data engineering with Python, Pandas & DuckDB")
+    page_header("🐍 Data engineering with Python, Pandas & DuckDB")
     st.caption("`DataRepository` auto-discovers the files, validates the schema, and loads tables concurrently with asyncio.")
     prof = cached("/data/profile")
     if prof:
@@ -243,7 +234,7 @@ def page_data():
 
 
 def page_backend():
-    st.header("⚙️ Backend: FastAPI")
+    page_header("⚙️ Backend: FastAPI")
     if PUBLIC:  # the API has no public address: visitors reach it only through this website
         st.markdown(f"The API runs privately behind this website. Every endpoint is in the code: "
                     f"**[src/ecomai/api]({GITHUB}/tree/main/src/ecomai/api)**")
@@ -287,7 +278,7 @@ def page_backend():
 
 
 def page_ml():
-    st.header("📈 Machine learning & neural networks")
+    page_header("📈 Machine learning & neural networks")
     m = api("GET", "/ml/metrics") or {}
     if PUBLIC:
         owner_only("Retraining")
@@ -374,7 +365,7 @@ def page_ml():
 
 
 def page_llm():
-    st.header("🧠 LLM fundamentals")
+    page_header("🧠 LLM fundamentals")
     t = st.tabs(["Playground", "Prompt lab", "Tokenization", "Attention", "Sampling", "Context window", "Embeddings"])
     with t[0]:
         c1, c2 = st.columns([2, 1])
@@ -482,7 +473,7 @@ def page_llm():
 
 
 def page_rag():
-    st.header("📚 Retrieval-Augmented Generation")
+    page_header("📚 Retrieval-Augmented Generation")
     store = st.radio("Vector store", ["chroma", "faiss"], horizontal=True)
     if PUBLIC:
         owner_only("Building the index")
@@ -641,7 +632,7 @@ EXAMPLE_QUESTIONS = [
 
 
 def page_agents():
-    st.header("🤖 AI agents with tool calling")
+    page_header("🤖 AI agents with tool calling")
     st.caption("Developer view: pick the implementation and inspect every tool call. "
                "Visitors can use the simpler 🛒 Marketplace AI page.")
     mode = st.radio("Implementation", ["LangChain create_agent (with memory)", "From scratch: raw tool-calling loop (Gemini or OpenAI format)"],
@@ -672,7 +663,7 @@ def page_agents():
 
 
 def page_chat():
-    st.header("🛒 Marketplace AI")
+    page_header("🛒 Marketplace AI")
     st.markdown("Ask anything about this marketplace: **orders, deliveries, reviews, sellers, products and store "
                 "policies**. The assistant looks up the real data (SQL, document search and ML models) before "
                 "answering, and shows how it got there.")
@@ -734,7 +725,7 @@ def page_chat():
 
 
 def page_graph():
-    st.header("🕸️ LangGraph multi-agent workflow")
+    page_header("🕸️ LangGraph multi-agent workflow")
     g = api("GET", "/graph/mermaid")
     left, right = st.columns([1, 1.2])
     with left:
@@ -781,7 +772,7 @@ def page_graph():
 
 
 def page_mcp():
-    st.header("🔌 Model Context Protocol")
+    page_header("🔌 Model Context Protocol")
     st.markdown("The same business tools are exposed through an **MCP server** (`MCPServer`, stdio + streamable HTTP). "
                 "The API below acts as an **MCP client**, spawning the server as a subprocess and talking JSON-RPC.")
     info = cached("/mcp/inspect")
@@ -815,7 +806,7 @@ def page_mcp():
 
 
 def page_finetune():
-    st.header("🎯 Fine-tuning with LoRA / QLoRA (PEFT)")
+    page_header("🎯 Fine-tuning with LoRA / QLoRA (PEFT)")
     st.markdown("Two experiments on the reviews: **(1)** transfer learning a pre-trained encoder for sentiment "
                 "classification, **(2)** supervised instruction-tuning of a small causal LM (Qwen2.5-0.5B), optionally "
                 "**distilling Gemini** as a teacher. Only ~0.1–2 % of weights are trained.")
@@ -881,6 +872,7 @@ with st.sidebar:
     if os.getenv("PUBLIC_MODE", "false").lower() != "true":  # don't show internal addresses to visitors
         st.caption(f"Backend: `{API}`")
     st.caption("Built by **Ajith Raju** · AI Engineer  \n"
+           "[🌐 ajithraju.com](https://ajithraju.com)  \n"
            "[GitHub](https://github.com/Ajith-Suraparaju) · "
            "[LinkedIn](https://www.linkedin.com/in/rajus75/) · "
            "[Source code](https://github.com/Ajith-Suraparaju/ai-ecommerce)")

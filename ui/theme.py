@@ -159,6 +159,9 @@ a:hover {{ text-decoration: underline; }}
 [data-testid="stAlert"] {{ border-radius: 14px; }}
 code {{ color: {BLUE}; background: rgba(47,91,255,.06); border-radius: 6px; }}
 
+.arch svg {{ border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 12px 32px -24px rgba(11,27,63,.35);
+  background: #fff; }}
+
 /* ---------- snow ---------- */
 .snow {{ position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden; }}  /* behind all content */
 .snow i {{

@@ -168,8 +168,7 @@ async def graph_resume(req: ResumeRequest, _: User = Depends(get_current_user),
                        visitor: Visitor = Depends(get_visitor)) -> dict:
     from ecomai.graph.workflow import get_workflow
 
-    get_limiter().consume(visitor)  # resuming runs the responder LLM once
-
+    # no limiter charge: the refund reply after approval is written without an AI call
     return await asyncio.to_thread(get_workflow().resume, req.thread_id, req.approved, req.note)
 
 

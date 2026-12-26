@@ -13,6 +13,7 @@ import httpx
 import numpy as np
 import pandas as pd
 import streamlit as st
+from architecture import build_svg as architecture_svg
 from theme import apply_theme, page_header
 
 API = os.getenv("API_BASE_URL", "http://localhost:8000")
@@ -161,18 +162,9 @@ def page_overview():
             c.metric(label, fmt(k[key]) if k.get(key) is not None else "—",
                      help="Late % = delivered orders that arrived after the promised date" if key == "late_pct" else None)
 
-    st.subheader("Architecture")
-    with st.container():
-        st.graphviz_chart("""digraph G { rankdir=LR; nodesep=0.25; ranksep=0.45; node [shape=box, style="rounded,filled", fillcolor="#eef2ff", fontname=Helvetica, fontsize=10];
-          raw [label="Raw tables\\n(csv / xlsx / parquet)", fillcolor="#fef3c7"]; duck [label="DuckDB warehouse\\n+ feature store"];
-          ml [label="ML models\\nsklearn + PyTorch"]; vec [label="Vector DB\\nChroma | FAISS"]; llm [label="LLM API\\nGemini | OpenRouter", fillcolor="#dcfce7"];
-          tools [label="Tool layer\\n(SQL, RAG, ML)"]; agent [label="Agents\\nLangChain"]; lg [label="LangGraph\\nmulti-agent + HITL"];
-          mcp [label="MCP server", fillcolor="#fce7f3"]; ft [label="LoRA / QLoRA\\nfine-tuned models"];
-          api [label="FastAPI\\nJWT · middleware · async", fillcolor="#e0f2fe"]; ui [label="Streamlit\\nplayground", fillcolor="#e0f2fe"];
-          ext [label="Claude Desktop /\\nany MCP client", fillcolor="#fce7f3"];
-          raw -> duck -> ml; duck -> vec; ml -> tools; vec -> tools; duck -> tools; tools -> agent; tools -> lg; tools -> mcp;
-          llm -> agent; llm -> lg; llm -> vec [style=dashed, label="embeddings"]; duck -> ft; mcp -> ext;
-          agent -> api; lg -> api; ml -> api; ft -> api; mcp -> api; api -> ui; }""", width="stretch")
+    st.subheader("Architecture: how one question is answered")
+    st.caption("Follow the dot: each box lights up as the question reaches it.")
+    st.markdown(f'<div class="arch">{architecture_svg()}</div>', unsafe_allow_html=True)
     with st.container():
         st.subheader("Skills → where to look")
         st.dataframe(pd.DataFrame([
@@ -724,6 +716,46 @@ def page_chat():
         st.rerun()
 
 
+REFUND_EXAMPLE = "My order 40a5e375-be87-47f8-87a7-732711866235 arrived damaged, I want a refund"
+
+
+@st.dialog("Refund approved")
+def refund_approved_dialog(refund: dict, approval: dict) -> None:
+    st.markdown(f"### ✅ {money(refund['amount'])} will be refunded")
+    st.markdown(f"The refund goes back to the **original payment method ({refund['payment_method']})** "
+                f"within **{refund.get('refund_eta', '3-5 business days')}**.")
+    st.markdown(f"Order `{refund['order_id']}`  \nReference `{approval.get('reference')}`")
+    st.caption("Demo only: no real money moves. In production this step would call the payment provider.")
+    if st.button("Done", type="primary", width="stretch"):
+        st.rerun()
+
+
+DENIAL_REASONS = ["No photos of the damage were provided",
+                  "The return window (30 days after delivery) has passed",
+                  "Inspection found the item undamaged",
+                  "A refund was already issued for this order"]
+
+
+@st.dialog("Refund denied")
+def refund_denied_dialog(refund: dict, approval: dict) -> None:
+    st.markdown(f"### ❌ The refund of {money(refund['amount'])} was not approved")
+    st.markdown(f"**Reason:** {approval.get('note') or 'Not specified'}")
+    st.markdown(f"Order `{refund['order_id']}`")
+    st.markdown("The customer is told the reason by email. They can reply with new information "
+                "(for example, photos of the damage) to reopen the request.")
+    st.caption("Demo only: no email is sent.")
+    if st.button("Close", type="primary", width="stretch"):
+        st.rerun()
+
+
+def money(v: float) -> str:
+    return f"{health_currency()}{v:,.2f}"
+
+
+def health_currency() -> str:
+    return (cached("/health") or {}).get("currency", "$")
+
+
 def page_graph():
     page_header("🕸️ LangGraph multi-agent workflow")
     g = api("GET", "/graph/mermaid")
@@ -734,14 +766,16 @@ def page_graph():
             with st.expander("Mermaid source"):
                 st.code(g["mermaid"], language="text")
     with right:
-        st.markdown("Supervisor routes to specialist agents · SQL agent self-repairs on errors · refunds > R$500 "
+        st.markdown("Supervisor routes to specialist agents · SQL agent self-repairs on errors · refunds > $500 "
                     "**pause for human approval** (`interrupt`) · state is checkpointed in SQLite.")
         st.session_state.setdefault("graph_thread", uuid.uuid4().hex[:8])
         examples = ["What is the average delivery time by customer segment?",
                     "What do customers say about damaged items, and what does the returns policy allow?",
                     "Predict the delivery time for a 3 kg package travelling 1,800 km"]
-        q = st.text_area("Request", examples[0])
-        st.caption("For the human-in-the-loop path, paste: `My order <order_id> arrived damaged, I want a refund`")
+        st.session_state.setdefault("graph_request_box", examples[0])
+        if st.button("💳 Try the human-approval path: a refund for a damaged order"):
+            st.session_state.graph_request_box = REFUND_EXAMPLE   # set before the text box is drawn
+        q = st.text_area("Request", key="graph_request_box")
         if st.button("Run graph", type="primary"):
             st.session_state.graph_thread = uuid.uuid4().hex[:8]
             st.session_state.graph_res = api("POST", "/graph/run", auth=True,
@@ -752,19 +786,36 @@ def page_graph():
             for step in res.get("trace", []):
                 st.markdown(f"→ `{step}`")
             if res["status"] == "awaiting_approval":
-                itr = res["interrupt"]
-                st.warning(f"⏸ Human approval required: {itr['question']}")
-                st.json(itr["refund"])
-                note = st.text_input("Reviewer note", "Checked photos, approved.")
-                a, b = st.columns(2)
-                for col, ok in ((a, True), (b, False)):
-                    if col.button("✅ Approve" if ok else "❌ Reject"):
-                        st.session_state.graph_res = api("POST", "/graph/resume", auth=True,
-                                                         json={"thread_id": res["thread_id"], "approved": ok, "note": note})
-                        st.rerun()
+                rf = res["interrupt"]["refund"]
+                with st.container(border=True):
+                    st.markdown("#### 💳 Refund request · ⏳ waiting for human approval")
+                    c1, c2 = st.columns(2)
+                    c1.metric("Refund amount", money(rf["amount"]))
+                    c2.metric("Paid with", rf.get("payment_method", "—").title())
+                    st.markdown(f"**Order** `{rf['order_id']}` · status *{rf.get('order_status', '')}*  \n"
+                                f"**Reason:** {rf['reason']}")
+                    st.caption(f"Refunds over $500 need a person to approve them. You are the reviewer. "
+                               f"Once approved, the money goes back to the {rf.get('payment_method', 'original payment method')} "
+                               f"within {rf.get('refund_eta', '3-5 business days')}.")
+                    reason = st.selectbox("If you deny it, why?", DENIAL_REASONS)
+                    a, b = st.columns(2)
+                    for col, ok in ((a, True), (b, False)):
+                        if col.button("✅ Approve refund" if ok else "❌ Deny refund", type="primary" if ok else "secondary",
+                                      width="stretch"):
+                            new = api("POST", "/graph/resume", auth=True,
+                                      json={"thread_id": res["thread_id"], "approved": ok,
+                                            "note": "Photos checked, damage confirmed." if ok else reason})
+                            if new:
+                                st.session_state.graph_res = new
+                                st.session_state.show_refund_popup = "approved" if ok else "denied"
+                            st.rerun()
             else:
                 st.success("Completed · ⚡ instant saved answer" if res.get("cached") else "Completed")
                 st.markdown(res.get("answer") or "")
+                appr = res.get("approval") or {}
+                popup = st.session_state.pop("show_refund_popup", None)
+                if popup and res.get("refund") and appr.get("by") == "human reviewer":
+                    (refund_approved_dialog if appr.get("approved") else refund_denied_dialog)(res["refund"], appr)
                 if res.get("sql"):
                     st.code(res["sql"], language="sql")
                 with st.expander("Checkpoint history (time travel)"):

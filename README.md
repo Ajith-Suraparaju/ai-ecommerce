@@ -135,19 +135,9 @@ flowchart LR
 
 ### LangGraph workflow
 
-```mermaid
-flowchart TD
-    S([start]) --> SUP[supervisor<br/>LLM router + keyword fallback]
-    SUP -- analytics --> SQL[sql_analyst]
-    SQL -- error and attempts < 3 --> SQL
-    SUP -- knowledge --> RAG[knowledge / RAG]
-    SUP -- prediction --> PRED[predictor / ML]
-    SUP -- refund --> REF[refund_agent<br/>policy rules]
-    REF -- "> $500" --> HUM[human_approval<br/>interrupt]
-    REF -- "≤ $500" --> AUTO[auto_approve]
-    SUP -- general --> RESP
-    SQL & RAG & PRED & HUM & AUTO --> RESP[responder] --> E([end])
-```
+Four real routes, one after another: analytics with **SQL self-repair**, knowledge (RAG), prediction (ML), and a refund over $500 that **pauses with `interrupt()` for a human**.
+
+<p align="center"><img src="docs/langgraph.svg" width="90%" alt="Animated LangGraph workflow: SQL self-repair loop, RAG, ML prediction and a refund paused for human approval"/></p>
 
 ---
 

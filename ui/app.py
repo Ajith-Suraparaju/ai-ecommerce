@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from architecture import build_svg as architecture_svg
+from graph_anim import build_svg as langgraph_svg
 from theme import apply_theme, page_header
 
 API = os.getenv("API_BASE_URL", "http://localhost:8000")
@@ -758,14 +759,13 @@ def health_currency() -> str:
 
 def page_graph():
     page_header("🕸️ LangGraph multi-agent workflow")
-    g = api("GET", "/graph/mermaid")
-    left, right = st.columns([1, 1.2])
-    with left:
-        if g:
+    st.markdown(f'<div class="arch">{langgraph_svg()}</div>', unsafe_allow_html=True)
+    g = cached("/graph/mermaid")
+    if g:
+        with st.expander("The graph as LangGraph compiles it (static view + Mermaid source)"):
             st.graphviz_chart(graph_dot(g))
-            with st.expander("Mermaid source"):
-                st.code(g["mermaid"], language="text")
-    with right:
+            st.code(g["mermaid"], language="text")
+    with st.container():
         st.markdown("Supervisor routes to specialist agents · SQL agent self-repairs on errors · refunds > $500 "
                     "**pause for human approval** (`interrupt`) · state is checkpointed in SQLite.")
         st.session_state.setdefault("graph_thread", uuid.uuid4().hex[:8])

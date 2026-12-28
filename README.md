@@ -5,7 +5,7 @@
 [![Live demo](https://img.shields.io/badge/Live%20demo-ai.ajithraju.com-2F5BFF?style=for-the-badge)](https://ai.ajithraju.com)
 [![CI](https://github.com/Ajith-Suraparaju/ai-ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/Ajith-Suraparaju/ai-ecommerce/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-0B1B3F)
-![Tests](https://img.shields.io/badge/tests-148%20offline-2F5BFF)
+![Tests](https://img.shields.io/badge/tests-157%20offline-2F5BFF)
 
 Classical ML and a PyTorch network, LLM internals built from scratch, RAG over two vector databases with an evaluation harness, tool-calling agents (with a framework *and* from scratch), a LangGraph multi-agent workflow with human-in-the-loop approval, an MCP server and client, and LoRA fine-tuning. All of it runs on the same 8-table e-commerce dataset, and every capability is reachable through a REST endpoint.
 
@@ -67,7 +67,7 @@ All numbers come from the live deployment (models trained on a 200 k-row sample 
 | ✅ **Quality gate** | Only verified answers are saved: completed, used real data, every tool succeeded, and every number in the answer appears in the tool results. Optional LLM-as-judge, consistency check and human review. |
 | 🧠 **LLMs** | **Gemini** (`google-genai`) or **OpenRouter** free models with automatic fallback routing. Sync / async / streaming (SSE), structured output into Pydantic, backoff on 429s, and clear messages when a reply is empty or cut off. BPE tokenizer, multi-head attention and nucleus sampling **written from scratch in NumPy**. |
 | 📚 **RAG** | Custom LangChain loader turns relational rows into documents (joins run in DuckDB); header-aware splitting; **Chroma and FAISS** behind one interface; similarity, MMR and metadata filters; citation-grounded answers; **Hit@k / MRR harness** on auto-labelled questions + LLM-as-judge. |
-| 🤖 **Agents** | 7 typed business tools (guarded text-to-SQL, KPIs, order lookup, semantic search, two ML predictors). One implementation used three ways: a **from-scratch ReAct loop on raw function calling**, a LangChain agent with memory, and MCP. |
+| 🤖 **Agents** | 7 typed business tools (guarded text-to-SQL, KPIs, order lookup, semantic search, two ML predictors) plus **`make_chart`**: ask for a chart and get a real bar / line / area / scatter / pie chart built from a validated SQL result, drawn in the chat. One implementation used three ways: a **from-scratch ReAct loop on raw function calling**, a LangChain agent with memory, and MCP. |
 | 🕸️ **LangGraph** | Supervisor → specialist agents; the SQL agent **repairs its own queries** from database errors (a cycle); refunds over $500 **pause with `interrupt()` for human approval** (the reviewer sees the order, amount and payment method; approval promises the refund to the original payment method within 3-5 business days) and resume with `Command`; state checkpointed to SQLite with history ("time travel"). |
 | 🔌 **MCP** | Server exposing tools, resources (`schema://`, `kpi://`, `policy://{name}`) and prompts over stdio / streamable HTTP; client + **adapter that turns MCP tools into LangChain tools**. Works in Claude Desktop and Cursor. |
 | 🎯 **Fine-tuning** | PEFT **LoRA / QLoRA (4-bit NF4)**: (1) transfer learning a pre-trained encoder for review sentiment, (2) instruction SFT of Qwen2.5-0.5B with prompt-masked loss, optionally **distilling an LLM teacher**. Before/after evaluation. |
@@ -86,7 +86,7 @@ All numbers come from the live deployment (models trained on a 200 k-row sample 
 | **Public mode** | Owner-only endpoints for training, indexing and prompt editing (hidden in the UI as well), names stripped from the data file, and daily limits per site / IP / visitor that reset at midnight Pacific. |
 | **Graceful degradation** | Keyword router fallback when the LLM call fails; saved answers keep working when the free LLM quota is used up; LLM endpoints return a clean 503. |
 | **Deployment** | Docker Compose with a separate production override: **Caddy** in front with automatic HTTPS, website and API with **no public ports**, containers restart on reboot. Live on an **Oracle Cloud Arm** server at [ai.ajithraju.com](https://ai.ajithraju.com). |
-| **Testing** | **148 tests run fully offline** (synthetic data, hash embeddings, a scripted fake LLM that drives agents, LangGraph interrupt/resume and the MCP agent). GitHub Actions CI + ruff. |
+| **Testing** | **157 tests run fully offline** (synthetic data, hash embeddings, a scripted fake LLM that drives agents, LangGraph interrupt/resume and the MCP agent). GitHub Actions CI + ruff. |
 
 ---
 
@@ -198,7 +198,7 @@ python scripts/warm_cache.py                          # pre-generate verified an
 python scripts/warm_cache.py --stats                  # what is saved
 python -m ecomai.rag.evaluation --judge               # Chroma vs FAISS + LLM-as-judge, saved for the UI
 python -m ecomai.finetune.lora_classifier --base distilbert-base-multilingual-cased --epochs 1 --max-rows 4000
-pytest -q                                             # 148 tests, fully offline
+pytest -q                                             # 157 tests, fully offline
 ```
 
 ### MCP server in Claude Desktop
@@ -238,7 +238,7 @@ src/ecomai/
 ui/             Streamlit playground (app.py) and theme (theme.py)
 scripts/        build_warehouse, bootstrap, warm_cache, sample-data generator
 deploy/         Caddyfile (HTTPS)
-tests/          148 offline tests
+tests/          157 offline tests
 data/knowledge  policy documents for RAG
 ```
 

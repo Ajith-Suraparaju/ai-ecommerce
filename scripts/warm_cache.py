@@ -38,6 +38,7 @@ AGENT_EXAMPLES = [
     "Which 3 states have the highest late-delivery rate, and what does our policy offer late customers?",
     "Which product category has the worst average review score? Give numbers.",
     "If an order travels 2,000 km and weighs 5 kg, how many days will it take?",
+    "Show a line chart of monthly GMV (revenue) for the last 12 complete months.",
 ]
 GRAPH_EXAMPLES = [
     "What is the average delivery time by customer segment?",

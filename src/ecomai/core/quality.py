@@ -92,7 +92,11 @@ def evidence_text(res: dict) -> str:
     parts = [str(s.get("observation", "")) for s in res.get("steps") or []]
     parts.append(str(res.get("evidence", "")))
     parts += [str(s.get("snippet", "")) for s in res.get("sources") or []]
+    parts += [json.dumps(c.get("rows", []), default=str) for c in res.get("charts") or []]  # charted data
     return "\n".join(p for p in parts if p)
+
+
+CHART_WORDS = re.compile(r"\b(chart|graph|plot|visuali[sz]e|visual|dashboard|histogram|pie)\b", re.I)
 
 
 def ungrounded_numbers(answer: str, evidence: str, question: str = "") -> list[str]:
@@ -131,6 +135,9 @@ def check_answer(namespace: str, question: str, res: dict) -> Verdict:
     else:
         used = True
     v.checks.append(Check("used_data", used, "" if used else "answered without looking at the data"))
+    if namespace in ("agent", "function_calling") and CHART_WORDS.search(question):
+        made = bool(res.get("charts"))
+        v.checks.append(Check("chart_delivered", made, "" if made else "a chart was asked for but none was made"))
 
     failed_tools = []
     for i, s in enumerate(steps):

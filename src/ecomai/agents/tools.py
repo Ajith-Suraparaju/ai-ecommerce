@@ -13,6 +13,9 @@ from typing import Any, Literal
 import pandas as pd
 from langchain_core.tools import StructuredTool
 
+from ecomai.agents.charts import MAX_POINTS, ChartType, build_chart
+from ecomai.agents.charts import store as store_chart
+from ecomai.agents.charts import summary as chart_summary
 from ecomai.core.exceptions import EcomAIError
 from ecomai.data.schema import schema_prompt
 from ecomai.data.warehouse import get_warehouse
@@ -139,7 +142,29 @@ def predict_bad_review_risk(delivery_days: float, estimated_days: float, freight
     return _json(predict("review", [rec])[0])
 
 
+@_safe
+def make_chart(sql: str, chart_type: ChartType, x: str, y: str, title: str, color: str = "") -> str:
+    """Draw a chart for the user from a read-only SQL query. Use it whenever the user asks for a chart,
+    graph, plot, visual or dashboard. The chart is shown to the user automatically: afterwards, describe
+    what it shows in 1-3 sentences (do not draw it in text).
+
+    Args:
+        sql: one SELECT that returns the columns to plot, already aggregated (e.g. one row per month or per state). For trends over time, leave out the latest month if it is not finished yet.
+        chart_type: bar = compare categories, line or area = trend over time, scatter = two measures, pie = share of a total (few categories).
+        x: result column for the x axis (for pie: the slice names).
+        y: numeric result column for the y axis (for pie: the slice sizes).
+        title: short chart title.
+        color: optional result column that splits the data into coloured series.
+    """
+    df = get_warehouse().query(sql, limit=MAX_POINTS)
+    spec = build_chart(df, chart_type, x, y, title, color)
+    return _json(chart_summary(store_chart(spec), spec))
+
+
+# data tools: shared by the agents and the MCP server
 TOOL_FUNCTIONS = [get_database_schema, run_sql_query, get_business_kpis, lookup_order,
                   search_knowledge_base, predict_delivery_days, predict_bad_review_risk]
-TOOLS_BY_NAME = {f.__name__: f for f in TOOL_FUNCTIONS}
-LANGCHAIN_TOOLS = [StructuredTool.from_function(f, parse_docstring=True) for f in TOOL_FUNCTIONS]
+# the website's agents also get make_chart (a chart id means nothing to an outside MCP client)
+AGENT_TOOL_FUNCTIONS = [*TOOL_FUNCTIONS, make_chart]
+TOOLS_BY_NAME = {f.__name__: f for f in AGENT_TOOL_FUNCTIONS}
+LANGCHAIN_TOOLS = [StructuredTool.from_function(f, parse_docstring=True) for f in AGENT_TOOL_FUNCTIONS]

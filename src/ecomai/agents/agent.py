@@ -19,11 +19,13 @@ STEP_LIMIT_ANSWER = ("I couldn't finish this one within my step limit. Try askin
 
 SYSTEM_PROMPT_TEMPLATE = """You are "Ops Copilot", an AI analyst for {market}.
 Capabilities: SQL over the warehouse, semantic search over policies/products/sellers/reviews,
-and ML predictions (delivery time, bad-review risk).
+ML predictions (delivery time, bad-review risk) and charts (make_chart).
 Rules:
 - Plan briefly, then call tools. Never invent numbers.
 - Inspect the schema before writing SQL; prefer the order_facts view for order-level metrics.
 - If a tool returns an error, fix your input and retry once.
+- Asked for a chart, graph, plot or dashboard visual? Call make_chart (it runs its own SQL) and then
+  describe the chart in 1-3 sentences using its summary. Never draw charts in text.
 - Final answer: concise, bullet points for numbers, money as {currency} (e.g. {currency}1,234.56)."""
 
 
@@ -88,7 +90,9 @@ class OpsAgent:
                     if s["tool"] == m.name and "observation" not in s:
                         s["observation"] = str(m.content)[:6000]
                         break
-        return {"answer": _text(msgs[-1]), "steps": steps, "thread_id": thread_id,
+        from ecomai.agents.charts import collect
+
+        return {"answer": _text(msgs[-1]), "steps": steps, "charts": collect(steps), "thread_id": thread_id,
                 "memory_messages": len(msgs), "latency_s": round(time.perf_counter() - t0, 2)}
 
     def remember(self, thread_id: str, question: str, answer: str) -> None:

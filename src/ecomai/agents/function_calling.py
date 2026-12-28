@@ -9,6 +9,7 @@ import json
 import time
 from typing import Any
 
+from ecomai.agents.charts import collect as collect_charts
 from ecomai.agents.tools import LANGCHAIN_TOOLS, TOOLS_BY_NAME
 from ecomai.llm.client import get_gemini
 
@@ -54,7 +55,7 @@ def run_openai_style_agent(question: str, max_steps: int = 8, client=None) -> di
         msg = llm.raw.chat.completions.create(**req).choices[0].message
         calls = msg.tool_calls or []
         if not calls:
-            return {"answer": msg.content or "", "steps": trace, "n_steps": step,
+            return {"answer": msg.content or "", "steps": trace, "charts": collect_charts(trace), "n_steps": step,
                     "latency_s": round(time.perf_counter() - t0, 2)}
         messages.append({"role": "assistant", "content": msg.content or "",
                          "tool_calls": [{"id": c.id, "type": "function",
@@ -90,7 +91,7 @@ def run_gemini_agent(question: str, max_steps: int = 8) -> dict[str, Any]:
         contents.append(resp.candidates[0].content)  # keep model turn (incl. thought signatures)
         calls = resp.function_calls or []
         if not calls:
-            return {"answer": resp.text, "steps": trace, "n_steps": step,
+            return {"answer": resp.text, "steps": trace, "charts": collect_charts(trace), "n_steps": step,
                     "latency_s": round(time.perf_counter() - t0, 2)}
         parts = []
         for fc in calls:  # Gemini can request several tools in parallel

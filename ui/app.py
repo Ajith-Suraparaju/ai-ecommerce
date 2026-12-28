@@ -599,6 +599,50 @@ def space_panel(sp: dict, key: str) -> None:
                    f"{sp['dimensions']}-d space, so distances are approximate; similarity values are exact.")
 
 
+CHART_COLORS = ["#2F5BFF", "#7C9CFF", "#0B1B3F", "#16A3B8", "#F59E0B", "#E05656", "#1F9D60", "#9B5CFF"]
+
+
+def render_chart(spec: dict, key: str) -> None:
+    """Draw a chart the agent made (make_chart tool) with Altair, in the site's colours."""
+    df = pd.DataFrame(spec["rows"])
+    if df.empty:
+        return
+    x, y, color, kind = spec["x"], spec["y"], spec.get("color"), spec["type"]
+    xk = {"temporal": "T", "quantitative": "Q", "ordinal": "O"}.get(spec.get("x_kind"), "N")
+    tips = [alt.Tooltip(c, format=",.2f") if pd.api.types.is_float_dtype(df[c]) else c for c in df.columns]
+    pal = alt.Scale(range=CHART_COLORS)
+    base = alt.Chart(df, title=alt.TitleParams(spec["title"], anchor="start", fontSize=15))
+    if kind == "pie":
+        ch = base.mark_arc(innerRadius=60, stroke="#fff").encode(
+            theta=alt.Theta(f"{y}:Q", stack=True), order=alt.Order(f"{y}:Q", sort="descending"),
+            color=alt.Color(f"{x}:N", scale=pal, sort=None), tooltip=tips)
+        height = 340
+    elif kind == "bar":
+        horizontal = xk == "N" and (len(df) > 8 or df[x].astype(str).str.len().max() > 12)
+        cat = alt.X(f"{x}:{xk}", sort="-y" if xk == "N" else None, title=x) if not horizontal else \
+            alt.Y(f"{x}:N", sort="-x", title=None, axis=alt.Axis(labelOverlap=False, labelLimit=160))
+        val = alt.Y(f"{y}:Q", title=y) if not horizontal else alt.X(f"{y}:Q", title=y)
+        enc = {"x": val, "y": cat} if horizontal else {"x": cat, "y": val}
+        col = alt.Color(f"{color}:N", scale=pal) if color else alt.value(CHART_COLORS[0])
+        ch = base.mark_bar(cornerRadius=4).encode(**enc, color=col, tooltip=tips)
+        height = max(260, 26 * df[x].nunique()) if horizontal else 340   # every label gets room
+    else:
+        mark = {"line": base.mark_line(point=True, strokeWidth=2.5),
+                "area": base.mark_area(opacity=.35, line={"strokeWidth": 2}),
+                "scatter": base.mark_circle(size=70, opacity=.75)}[kind]
+        col = alt.Color(f"{color}:N", scale=pal) if color else alt.value(CHART_COLORS[0])
+        ch = mark.encode(x=alt.X(f"{x}:{xk}", title=x), y=alt.Y(f"{y}:Q", title=y), color=col, tooltip=tips)
+        height = 340
+    try:
+        st.altair_chart(ch.properties(height=height), width="stretch", height=height, key=key)
+    except Exception:  # noqa: BLE001 - a chart that can't be drawn must never break the chat
+        st.info("This chart couldn't be drawn, so here is its data.")
+    if spec.get("note"):
+        st.caption(spec["note"])
+    with st.expander("Show data"):
+        st.dataframe(df, hide_index=True, width="stretch")
+
+
 def ask_agent(question: str, thread_id: str, path: str = "/agents/ask") -> tuple[str, list]:
     """Send one question to the agent API; returns (markdown answer with badge, tool steps). Errors stay visible."""
     res = api("POST", path, auth=True, show_error=False, json={"question": question, "thread_id": thread_id})
@@ -614,6 +658,7 @@ def ask_agent(question: str, thread_id: str, path: str = "/agents/ask") -> tuple
         badge = "⚡ Instant: saved answer, no tokens used"
     else:
         badge = f"⏱ {res['latency_s']} s"
+    st.session_state.last_charts = res.get("charts") or []   # drawn under the answer by the caller
     return res["answer"] + f"\n\n_{badge}_", res.get("steps", [])
 
 
@@ -621,6 +666,7 @@ EXAMPLE_QUESTIONS = [
     "Which 3 states have the highest late-delivery rate, and what does our policy offer late customers?",
     "Which product category has the worst average review score? Give numbers.",
     "If an order travels 2,000 km and weighs 5 kg, how many days will it take?",
+    "Show a line chart of monthly GMV (revenue) for the last 12 complete months.",
 ]
 
 
@@ -695,10 +741,13 @@ def page_chat():
             if right is not None:
                 with right:
                     space_panel(sp, key=f"chat_space_{i}")
+            for c, spec in enumerate(m.get("charts") or []):   # full width under the answer
+                render_chart(spec, key=f"chat_chart_{i}_{c}")
 
     q = st.chat_input("Type your question…", max_chars=500)
     st.caption("Suggested questions (answered instantly)")
-    labels = ["📍 Late deliveries by state", "⭐ Worst-rated product category", "🚚 Delivery time for 2,000 km / 5 kg"]
+    labels = ["📍 Late deliveries by state", "⭐ Worst-rated product category", "🚚 Delivery time for 2,000 km / 5 kg",
+              "📊 Monthly revenue chart"]
     for i, (col, label, ex) in enumerate(zip(st.columns(len(labels)), labels, EXAMPLE_QUESTIONS)):
         if col.button(label, key=f"chat_example_{i}", help=ex, width="stretch"):
             q = ex
@@ -710,10 +759,12 @@ def page_chat():
         st.session_state.chat_history.append({"role": "user", "content": q})
         with st.spinner("Looking it up…"):
             answer, steps = ask_agent(q, st.session_state.chat_thread)
+            charts = st.session_state.pop("last_charts", [])
             # embeddings run locally: the 3-D view costs no tokens; skip quietly if the index isn't built
             space = api("POST", "/rag/space", show_error=False, timeout=120,
                         json={"question": q, "k": 5, "sample": 800}) if show_space else None
-        st.session_state.chat_history.append({"role": "assistant", "content": answer, "steps": steps, "space": space})
+        st.session_state.chat_history.append({"role": "assistant", "content": answer, "steps": steps, "space": space,
+                                              "charts": charts})
         st.rerun()
 
 

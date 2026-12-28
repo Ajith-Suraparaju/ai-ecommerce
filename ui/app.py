@@ -898,7 +898,7 @@ def page_mcp():
         uri = st.text_input("Read resource", "policy://returns_policy")
         if st.button("Read"):
             st.markdown((api("GET", "/mcp/resource", params={"uri": uri}) or {}).get("content", ""))
-        q = st.text_input("Agent that only sees MCP tools", "How many sellers are in SP and what is their average review score?")
+            q = st.text_input("Agent that only sees MCP tools", "How many sellers are in CA and what is their average review score?")
         if st.button("Run MCP agent"):
             st.json(api("POST", "/mcp/agent", auth=True, json={"question": q}))
     st.subheader("Use it from Claude Desktop / Cursor")
